@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, Mic, Square, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { createFollowUp, loadSession, mockAnswer, saveSession, type PracticeSession } from "@/lib/practice-session";
 
-type ViewStage = "loading" | "preparing" | "recording" | "thinking";
+type ViewStage = "loading" | "preparing" | "recording" | "recorded" | "thinking";
 
 export default function PracticePage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [stage, setStage] = useState<ViewStage>("loading");
   const [seconds, setSeconds] = useState(30);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const { errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
 
   useEffect(() => {
     const current = loadSession();
@@ -19,7 +21,11 @@ export default function PracticePage() {
     setSession(current); setStage("preparing");
   }, []);
 
-  const beginRecording = useCallback(() => { setStage("recording"); setRecordingSeconds(0); }, []);
+  const beginRecording = useCallback(async () => {
+    setRecordingSeconds(0);
+    const started = await start();
+    if (started) setStage("recording");
+  }, [start]);
 
   useEffect(() => {
     if (stage !== "preparing") return;
@@ -38,8 +44,19 @@ export default function PracticePage() {
   const roundLabel = session?.round === 0 ? "主问题" : `追问 ${session?.round}`;
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .6 : .2)) / 3) * 100;
 
-  function finishAnswer() {
+  async function stopRecording() {
+    const recording = await stop();
+    if (recording?.size) setStage("recorded");
+  }
+
+  async function recordAgain() {
+    reset();
+    await beginRecording();
+  }
+
+  function confirmAnswer() {
     if (!session) return;
+    reset();
     setStage("thinking");
     const currentRound = session.round;
     const answered: PracticeSession = {
@@ -85,14 +102,26 @@ export default function PracticePage() {
                 <div><div className="text-4xl font-semibold tabular-nums tracking-[-0.04em] text-[#1428e6]">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">准备时间</div></div>
               </div>
               <p className="mt-7 text-sm text-slate-500">可以从「观点 · 原因 · 例子」开始组织</p>
-              <Button onClick={beginRecording} size="lg" className="mt-6 h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Mic />开始模拟回答</Button>
+              <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="mt-6 h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : "开始回答"}</Button>
+              {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
 
             {stage === "recording" && <div className="mt-12">
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-[#1428e6] text-white shadow-[0_22px_65px_rgba(20,40,230,.30)]"><span className="absolute inset-0 animate-ping rounded-full bg-blue-400/25" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
-              <p className="mt-2 text-sm text-slate-500">模拟聆听中，本阶段不会启用麦克风</p>
-              <Button onClick={finishAnswer} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
+              <p className="mt-2 text-sm text-slate-500">正在聆听 · 声音仅保存在当前页面</p>
+              <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
+            </div>}
+
+            {stage === "recorded" && <div className="mt-12">
+              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-emerald-50 shadow-[0_22px_60px_rgba(16,185,129,.14)]"><ShieldCheck className="size-10 text-emerald-600" /></div>
+              <p className="mt-6 text-lg font-semibold text-slate-950">录音完成 · {displayTime}</p>
+              <p className="mt-2 text-sm text-slate-500">音频已保存在当前页面，尚未上传或转写</p>
+              <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
+                <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
+                <Button onClick={confirmAnswer} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认并继续</Button>
+              </div>
+              <p className="mt-4 text-xs text-slate-400">下一步仍会使用模拟文字生成追问</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">

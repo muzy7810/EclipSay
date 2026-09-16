@@ -69,7 +69,7 @@ export default function Home() {
         </section>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5 text-xs text-slate-400">
-          <span>中文 · Desktop Web</span><span>本阶段为模拟训练流程，不会录制声音</span>
+          <span>中文 · Desktop Web</span><span>已支持本地录音 · 转写与 AI 仍为模拟</span>
         </footer>
       </div>
     </main>
