@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
-import { createFollowUp, loadSession, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { createFollowUp, loadSession, replaceMainQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking";
 
@@ -53,7 +53,8 @@ export default function PracticePage() {
     return () => window.clearInterval(timer);
   }, [stage]);
 
-  const currentQuestion = session?.turns[session.turns.length - 1]?.question ?? "";
+  const currentTurn = session?.turns[session.turns.length - 1];
+  const currentQuestion = currentTurn?.question ?? "";
   const roundLabel = session?.round === 0 ? "主问题" : `追问 ${session?.round}`;
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .6 : .2)) / 3) * 100;
 
@@ -67,6 +68,14 @@ export default function PracticePage() {
     reset();
     resetTranscription();
     await beginRecording();
+  }
+
+  function changeMainQuestion() {
+    if (!session || session.round !== 0) return;
+    const next = replaceMainQuestion(session);
+    saveSession(next);
+    setSession(next);
+    setSeconds(30);
   }
 
   function confirmAnswer() {
@@ -113,6 +122,7 @@ export default function PracticePage() {
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">
               {session.round === 0 ? <BrainCircuit className="size-4" /> : <WandSparkles className="size-4" />}{roundLabel}
             </div>
+            {session.round === 0 && currentTurn?.topic && <div className="mb-4 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400"><span>{currentTurn.topic}</span><span>·</span><span>{currentTurn.difficulty}</span></div>}
             <h1 className="mx-auto max-w-3xl text-balance text-[clamp(2rem,5vw,4rem)] font-semibold leading-[1.12] tracking-[-0.05em] text-slate-950">{currentQuestion}</h1>
 
             {stage === "preparing" && <div className="mt-12">
@@ -120,7 +130,10 @@ export default function PracticePage() {
                 <div><div className="text-4xl font-semibold tabular-nums tracking-[-0.04em] text-[#1428e6]">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">准备时间</div></div>
               </div>
               <p className="mt-7 text-sm text-slate-500">可以从「观点 · 原因 · 例子」开始组织</p>
-              <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="mt-6 h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : "开始回答"}</Button>
+              <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : "开始回答"}</Button>
+                {session.round === 0 && <Button onClick={changeMainQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-500 hover:text-slate-950"><Shuffle />换一道题</Button>}
+              </div>
               {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
 
