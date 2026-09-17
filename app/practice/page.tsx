@@ -14,6 +14,7 @@ export default function PracticePage() {
   const [stage, setStage] = useState<ViewStage>("loading");
   const [seconds, setSeconds] = useState(30);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
   const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
   const {
@@ -37,6 +38,7 @@ export default function PracticePage() {
 
   const beginRecording = useCallback(async () => {
     setRecordingSeconds(0);
+    setRecordingWarning("");
     const started = await start();
     if (started) {
       startTranscription();
@@ -68,8 +70,12 @@ export default function PracticePage() {
 
   async function stopRecording() {
     setStage("transcribing");
-    const [recording] = await Promise.all([stop(), stopTranscription()]);
-    if (recording?.size) setStage("recorded");
+    const [recordingResult] = await Promise.allSettled([stop(), stopTranscription()]);
+    const recording = recordingResult.status === "fulfilled" ? recordingResult.value : null;
+    if (!recording?.size) {
+      setRecordingWarning("这次没有生成可播放的录音。你仍可以检查转写文字、手动补充，或重新录制。");
+    }
+    setStage("recorded");
   }
 
   async function recordAgain() {
@@ -200,11 +206,12 @@ export default function PracticePage() {
 
             {stage === "recorded" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-emerald-50 shadow-[0_22px_60px_rgba(16,185,129,.14)]"><ShieldCheck className="size-10 text-emerald-600" /></div>
-              <p className="mt-6 text-lg font-semibold text-slate-950">录音完成 · {displayTime}</p>
-              <p className="mt-2 text-sm text-slate-500">先试听录音，再检查自动识别的文字</p>
+              <p className="mt-6 text-lg font-semibold text-slate-950">{audioUrl ? "录音完成" : "回答已结束"} · {displayTime}</p>
+              <p className="mt-2 text-sm text-slate-500">{audioUrl ? "先试听录音，再检查自动识别的文字" : "请检查自动识别的文字，或重新录制"}</p>
               <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left shadow-[0_18px_55px_rgba(31,42,84,.08)] sm:p-6">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileAudio className="size-4 text-blue-600" />录音试听</div>
                 {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>当前浏览器无法播放这段录音。</audio>}
+                {!audioUrl && recordingWarning && <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{recordingWarning}</p>}
                 <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">语音转文字</label>
                 <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? "没有识别到文字时，可以在这里手动补充。" : "当前浏览器不支持自动识别，可以在这里手动输入。"} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100" />
                 {transcriptionError && <p className="mt-3 text-sm leading-6 text-amber-700">{transcriptionError}</p>}

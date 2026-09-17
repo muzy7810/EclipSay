@@ -84,7 +84,7 @@ export default function Home() {
         </section>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5 text-xs text-slate-400">
-          <span>中文 · Desktop Web</span><span>三种训练模式 · 一至三星难度 · AI 追问仍为模拟</span>
+          <span>中文 · Desktop Web</span><span>三种训练模式 · 一至三星难度 · AI 动态追问</span>
         </footer>
       </div>
     </main>

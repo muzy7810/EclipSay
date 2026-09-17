@@ -101,17 +101,45 @@ export function useAudioRecorder() {
       return;
     }
 
-    recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-      const url = URL.createObjectURL(blob);
-      audioUrlRef.current = url;
-      setAudioBlob(blob);
-      setAudioUrl(url);
-      setRecorderState("recorded");
+    let settled = false;
+    const finish = (blob: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(stopTimeout);
       releaseMicrophone();
       resolve(blob);
     };
-    recorder.stop();
+    const stopTimeout = window.setTimeout(() => {
+      setMicrophoneState("error");
+      setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
+      setRecorderState("idle");
+      finish(null);
+    }, 2500);
+
+    recorder.onstop = () => {
+      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      if (blob.size > 0) {
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        setAudioBlob(blob);
+        setAudioUrl(url);
+        setRecorderState("recorded");
+        finish(blob);
+        return;
+      }
+      setMicrophoneState("error");
+      setErrorMessage("这次没有生成可播放的录音，但你仍可以检查转写文字或重新录制。");
+      setRecorderState("idle");
+      finish(null);
+    };
+    try {
+      recorder.stop();
+    } catch {
+      setMicrophoneState("error");
+      setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
+      setRecorderState("idle");
+      finish(null);
+    }
   }), [audioBlob, releaseMicrophone]);
 
   useEffect(() => () => {
