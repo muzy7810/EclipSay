@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, FileAudio, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
+import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
 import { createFollowUp, loadSession, mockAnswer, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "recorded" | "thinking";
@@ -13,7 +14,18 @@ export default function PracticePage() {
   const [stage, setStage] = useState<ViewStage>("loading");
   const [seconds, setSeconds] = useState(30);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const { errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
+  const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
+  const {
+    errorMessage: transcriptionError,
+    interimTranscript,
+    isListening,
+    isSupported: transcriptionSupported,
+    reset: resetTranscription,
+    setTranscript,
+    start: startTranscription,
+    stop: stopTranscription,
+    transcript,
+  } = useSpeechTranscription();
 
   useEffect(() => {
     const current = loadSession();
@@ -24,12 +36,15 @@ export default function PracticePage() {
   const beginRecording = useCallback(async () => {
     setRecordingSeconds(0);
     const started = await start();
-    if (started) setStage("recording");
-  }, [start]);
+    if (started) {
+      startTranscription();
+      setStage("recording");
+    }
+  }, [start, startTranscription]);
 
   useEffect(() => {
     if (stage !== "preparing") return;
-    if (seconds <= 0) { beginRecording(); return; }
+    if (seconds <= 0) return;
     const timer = window.setTimeout(() => setSeconds((value) => value - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [stage, seconds, beginRecording]);
@@ -45,23 +60,27 @@ export default function PracticePage() {
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .6 : .2)) / 3) * 100;
 
   async function stopRecording() {
+    stopTranscription();
     const recording = await stop();
     if (recording?.size) setStage("recorded");
   }
 
   async function recordAgain() {
     reset();
+    resetTranscription();
     await beginRecording();
   }
 
   function confirmAnswer() {
     if (!session) return;
     reset();
+    const recognizedAnswer = transcript.trim();
+    resetTranscription();
     setStage("thinking");
     const currentRound = session.round;
     const answered: PracticeSession = {
       ...session,
-      turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: mockAnswer(currentRound) } : turn),
+      turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: recognizedAnswer || mockAnswer(currentRound) } : turn),
     };
     saveSession(answered);
     window.setTimeout(() => {
@@ -109,19 +128,29 @@ export default function PracticePage() {
             {stage === "recording" && <div className="mt-12">
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-[#1428e6] text-white shadow-[0_22px_65px_rgba(20,40,230,.30)]"><span className="absolute inset-0 animate-ping rounded-full bg-blue-400/25" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
-              <p className="mt-2 text-sm text-slate-500">正在聆听 · 声音仅保存在当前页面</p>
+              <p className="mt-2 text-sm text-slate-500">正在聆听 · {isListening ? "同步识别中文" : "录音进行中"}</p>
+              {(transcript || interimTranscript) && <div className="mx-auto mt-5 max-w-xl rounded-2xl border border-blue-100 bg-white/80 px-5 py-4 text-left text-sm leading-7 text-slate-700 shadow-sm">{transcript}{interimTranscript && <span className="text-slate-400">{interimTranscript}</span>}</div>}
+              {transcriptionError && <p className="mx-auto mt-4 max-w-lg text-sm leading-6 text-amber-700">{transcriptionError}</p>}
               <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
             </div>}
 
             {stage === "recorded" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-emerald-50 shadow-[0_22px_60px_rgba(16,185,129,.14)]"><ShieldCheck className="size-10 text-emerald-600" /></div>
               <p className="mt-6 text-lg font-semibold text-slate-950">录音完成 · {displayTime}</p>
-              <p className="mt-2 text-sm text-slate-500">音频已保存在当前页面，尚未上传或转写</p>
+              <p className="mt-2 text-sm text-slate-500">先试听录音，再检查自动识别的文字</p>
+              <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left shadow-[0_18px_55px_rgba(31,42,84,.08)] sm:p-6">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileAudio className="size-4 text-blue-600" />录音试听</div>
+                {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>当前浏览器无法播放这段录音。</audio>}
+                <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">语音转文字</label>
+                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? "没有识别到文字时，可以在这里手动补充。" : "当前浏览器不支持自动识别，可以在这里手动输入。"} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100" />
+                {transcriptionError && <p className="mt-3 text-sm leading-6 text-amber-700">{transcriptionError}</p>}
+                <p className="mt-3 text-xs leading-5 text-slate-400">录音只保存在当前页面；自动识别由浏览器的语音服务处理。</p>
+              </div>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
                 <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
-                <Button onClick={confirmAnswer} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认并继续</Button>
+                <Button onClick={confirmAnswer} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
               </div>
-              <p className="mt-4 text-xs text-slate-400">下一步仍会使用模拟文字生成追问</p>
+              <p className="mt-4 text-xs text-slate-400">本轮识别文字会被保存；AI 追问仍为模拟</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">

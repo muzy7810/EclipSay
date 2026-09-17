@@ -17,7 +17,15 @@ export function useAudioRecorder() {
   const [microphoneState, setMicrophoneState] = useState<MicrophoneState>("idle");
   const [recorderState, setRecorderState] = useState<RecorderState>("idle");
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioUrl, setAudioUrl] = useState("");
+  const audioUrlRef = useRef("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  const clearAudioUrl = useCallback(() => {
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioUrlRef.current = "";
+    setAudioUrl("");
+  }, []);
 
   const releaseMicrophone = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -29,13 +37,15 @@ export function useAudioRecorder() {
     releaseMicrophone();
     recorderRef.current = null;
     chunksRef.current = [];
+    clearAudioUrl();
     setAudioBlob(null);
     setRecorderState("idle");
     setErrorMessage("");
-  }, [releaseMicrophone]);
+  }, [clearAudioUrl, releaseMicrophone]);
 
   const start = useCallback(async () => {
     setErrorMessage("");
+    clearAudioUrl();
     setAudioBlob(null);
     chunksRef.current = [];
 
@@ -81,7 +91,7 @@ export function useAudioRecorder() {
       setRecorderState("idle");
       return false;
     }
-  }, [releaseMicrophone]);
+  }, [clearAudioUrl, releaseMicrophone]);
 
   const stop = useCallback(() => new Promise<Blob | null>((resolve) => {
     const recorder = recorderRef.current;
@@ -93,7 +103,10 @@ export function useAudioRecorder() {
 
     recorder.onstop = () => {
       const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      const url = URL.createObjectURL(blob);
+      audioUrlRef.current = url;
       setAudioBlob(blob);
+      setAudioUrl(url);
       setRecorderState("recorded");
       releaseMicrophone();
       resolve(blob);
@@ -104,7 +117,8 @@ export function useAudioRecorder() {
   useEffect(() => () => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     releaseMicrophone();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
   }, [releaseMicrophone]);
 
-  return { microphoneState, recorderState, audioBlob, errorMessage, start, stop, reset };
+  return { microphoneState, recorderState, audioBlob, audioUrl, errorMessage, start, stop, reset };
 }
