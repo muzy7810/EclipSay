@@ -40,6 +40,8 @@ function getRecognitionConstructor() {
 export function useSpeechTranscription() {
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const finalTextRef = useRef("");
+  const interimTextRef = useRef("");
+  const listeningRef = useRef(false);
   const [isSupported, setIsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState("");
@@ -52,6 +54,8 @@ export function useSpeechTranscription() {
     recognitionRef.current?.abort();
     recognitionRef.current = null;
     finalTextRef.current = "";
+    interimTextRef.current = "";
+    listeningRef.current = false;
     setTranscript("");
     setInterimTranscript("");
     setErrorMessage("");
@@ -68,6 +72,7 @@ export function useSpeechTranscription() {
 
     recognitionRef.current?.abort();
     finalTextRef.current = "";
+    interimTextRef.current = "";
     setTranscript("");
     setInterimTranscript("");
     setErrorMessage("");
@@ -88,6 +93,7 @@ export function useSpeechTranscription() {
           interim += phrase;
         }
       }
+      interimTextRef.current = interim.trim();
       setInterimTranscript(interim.trim());
     };
     recognition.onerror = (event) => {
@@ -100,11 +106,15 @@ export function useSpeechTranscription() {
         setErrorMessage("这次没有成功识别文字，你可以重新录制或手动补充。");
       }
     };
-    recognition.onend = () => setIsListening(false);
+    recognition.onend = () => {
+      listeningRef.current = false;
+      setIsListening(false);
+    };
     recognitionRef.current = recognition;
 
     try {
       recognition.start();
+      listeningRef.current = true;
       setIsSupported(true);
       setIsListening(true);
       return true;
@@ -115,14 +125,48 @@ export function useSpeechTranscription() {
     }
   }, []);
 
-  const stop = useCallback(() => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // Recognition may already have stopped after a long pause.
+  const stop = useCallback(() => new Promise<void>((resolve) => {
+    const recognition = recognitionRef.current;
+    const finish = () => {
+      const completedText = finalTextRef.current.trim() || interimTextRef.current.trim();
+      if (completedText) {
+        finalTextRef.current = completedText;
+        setTranscript(completedText);
+      }
+      interimTextRef.current = "";
+      setInterimTranscript("");
+      listeningRef.current = false;
+      setIsListening(false);
+      resolve();
+    };
+
+    if (!recognition || !listeningRef.current) {
+      finish();
+      return;
     }
-    setIsListening(false);
-    setInterimTranscript("");
+
+    let settled = false;
+    const settleOnce = () => {
+      if (settled) return;
+      settled = true;
+      finish();
+    };
+    const previousOnEnd = recognition.onend;
+    recognition.onend = () => {
+      previousOnEnd?.();
+      settleOnce();
+    };
+    try {
+      recognition.stop();
+      window.setTimeout(settleOnce, 1200);
+    } catch {
+      settleOnce();
+    }
+  }), []);
+
+  const updateTranscript = useCallback((value: string) => {
+    finalTextRef.current = value;
+    setTranscript(value);
   }, []);
 
   useEffect(() => () => recognitionRef.current?.abort(), []);
@@ -133,7 +177,7 @@ export function useSpeechTranscription() {
     transcript,
     interimTranscript,
     errorMessage,
-    setTranscript,
+    setTranscript: updateTranscript,
     start,
     stop,
     reset,

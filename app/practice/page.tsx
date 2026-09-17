@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BrainCircuit, Check, FileAudio, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
-import { createFollowUp, loadSession, mockAnswer, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { createFollowUp, loadSession, saveSession, type PracticeSession } from "@/lib/practice-session";
 
-type ViewStage = "loading" | "preparing" | "recording" | "recorded" | "thinking";
+type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking";
 
 export default function PracticePage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
@@ -17,8 +17,6 @@ export default function PracticePage() {
   const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
   const {
     errorMessage: transcriptionError,
-    interimTranscript,
-    isListening,
     isSupported: transcriptionSupported,
     reset: resetTranscription,
     setTranscript,
@@ -60,8 +58,8 @@ export default function PracticePage() {
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .6 : .2)) / 3) * 100;
 
   async function stopRecording() {
-    stopTranscription();
-    const recording = await stop();
+    setStage("transcribing");
+    const [recording] = await Promise.all([stop(), stopTranscription()]);
     if (recording?.size) setStage("recorded");
   }
 
@@ -73,14 +71,15 @@ export default function PracticePage() {
 
   function confirmAnswer() {
     if (!session) return;
-    reset();
     const recognizedAnswer = transcript.trim();
+    if (!recognizedAnswer) return;
+    reset();
     resetTranscription();
     setStage("thinking");
     const currentRound = session.round;
     const answered: PracticeSession = {
       ...session,
-      turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: recognizedAnswer || mockAnswer(currentRound) } : turn),
+      turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: recognizedAnswer } : turn),
     };
     saveSession(answered);
     window.setTimeout(() => {
@@ -128,10 +127,14 @@ export default function PracticePage() {
             {stage === "recording" && <div className="mt-12">
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-[#1428e6] text-white shadow-[0_22px_65px_rgba(20,40,230,.30)]"><span className="absolute inset-0 animate-ping rounded-full bg-blue-400/25" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
-              <p className="mt-2 text-sm text-slate-500">正在聆听 · {isListening ? "同步识别中文" : "录音进行中"}</p>
-              {(transcript || interimTranscript) && <div className="mx-auto mt-5 max-w-xl rounded-2xl border border-blue-100 bg-white/80 px-5 py-4 text-left text-sm leading-7 text-slate-700 shadow-sm">{transcript}{interimTranscript && <span className="text-slate-400">{interimTranscript}</span>}</div>}
-              {transcriptionError && <p className="mx-auto mt-4 max-w-lg text-sm leading-6 text-amber-700">{transcriptionError}</p>}
+              <p className="mt-2 text-sm text-slate-500">正在录音 · 结束回答后显示转写结果</p>
               <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
+            </div>}
+
+            {stage === "transcribing" && <div className="mt-12">
+              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]"><LoaderCircle className="size-10 animate-spin text-blue-600" /></div>
+              <p className="mt-6 text-base font-semibold text-slate-950">正在生成转写结果</p>
+              <p className="mt-2 text-sm text-slate-500">录音已经结束，请稍候…</p>
             </div>}
 
             {stage === "recorded" && <div className="mt-12">
@@ -148,9 +151,9 @@ export default function PracticePage() {
               </div>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
                 <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
-                <Button onClick={confirmAnswer} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
+                <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
               </div>
-              <p className="mt-4 text-xs text-slate-400">本轮识别文字会被保存；AI 追问仍为模拟</p>
+              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? "本轮文字会保存为你的真实回答；AI 追问仍为模拟" : "请重新录制，或在转写框中补充文字后继续"}</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">
