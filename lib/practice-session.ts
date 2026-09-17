@@ -23,6 +23,7 @@ export interface ModeConfig {
 export interface Turn {
   question: string;
   answer?: string;
+  source?: "bank" | "ai" | "fallback";
   questionId?: string;
   topic?: string;
   context?: string;
@@ -221,7 +222,7 @@ export function createSession(mode: PracticeMode, difficulty: QuestionDifficulty
     stage: "preparing",
     round: 0,
     followUpCount: modeInfo.followUpCount,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty }],
+    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty, source: "bank" }],
     startedAt: new Date().toISOString(),
   };
 }
@@ -230,7 +231,7 @@ export function replaceMainQuestion(session: PracticeSession): PracticeSession {
   const question = drawMainQuestion(session.mode, session.difficulty);
   return {
     ...session,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty }],
+    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty, source: "bank" }],
   };
 }
 

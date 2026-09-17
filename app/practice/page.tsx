@@ -7,13 +7,14 @@ import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
 import { createFollowUp, getDifficultyMeta, getModeConfig, loadSession, replaceMainQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
-type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking";
+type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
 export default function PracticePage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [stage, setStage] = useState<ViewStage>("loading");
   const [seconds, setSeconds] = useState(30);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [aiError, setAiError] = useState("");
   const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
   const {
     errorMessage: transcriptionError,
@@ -85,7 +86,53 @@ export default function PracticePage() {
     setSeconds(modeConfig.preparationSeconds);
   }
 
-  function confirmAnswer() {
+  async function continueAfterAnswer(answered: PracticeSession, currentRound: number, useFallback = false) {
+    if (currentRound >= answered.followUpCount) {
+      saveSession({ ...answered, stage: "complete" });
+      window.location.href = "/feedback";
+      return;
+    }
+
+    let nextQuestion = createFollowUp(answered);
+    let source: "ai" | "fallback" = "fallback";
+    const shouldUseAi = answered.mode === "impromptu" && currentRound === 0 && !useFallback;
+    if (shouldUseAi) {
+      try {
+        const response = await fetch("/api/follow-up", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: answered.mode,
+            question: answered.turns[0]?.question,
+            answer: answered.turns[currentRound]?.answer,
+            difficulty: answered.difficulty,
+          }),
+        });
+        const result = await response.json() as { question?: string; error?: string };
+        if (!response.ok || !result.question) throw new Error(result.error || "AI 暂时没有成功生成追问。");
+        nextQuestion = result.question;
+        source = "ai";
+      } catch (error) {
+        setAiError(error instanceof Error ? error.message : "AI 暂时没有成功生成追问。");
+        setSession(answered);
+        setStage("ai-error");
+        return;
+      }
+    }
+
+    const next: PracticeSession = {
+      ...answered,
+      round: currentRound + 1,
+      stage: "preparing",
+      turns: [...answered.turns, { question: nextQuestion, source }],
+    };
+    saveSession(next);
+    setSession(next);
+    setSeconds(modeConfig.followUpPreparationSeconds);
+    setStage("preparing");
+  }
+
+  async function confirmAnswer() {
     if (!session) return;
     const recognizedAnswer = transcript.trim();
     if (!recognizedAnswer) return;
@@ -98,18 +145,8 @@ export default function PracticePage() {
       turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: recognizedAnswer } : turn),
     };
     saveSession(answered);
-    window.setTimeout(() => {
-      if (currentRound >= session.followUpCount) {
-        saveSession({ ...answered, stage: "complete" });
-        window.location.href = "/feedback";
-        return;
-      }
-      const next: PracticeSession = {
-        ...answered, round: currentRound + 1, stage: "preparing",
-        turns: [...answered.turns, { question: createFollowUp(answered) }],
-      };
-      saveSession(next); setSession(next); setSeconds(modeConfig.followUpPreparationSeconds); setStage("preparing");
-    }, 950);
+    setSession(answered);
+    await continueAfterAnswer(answered, currentRound);
   }
 
   const displayTime = useMemo(() => `${String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:${String(recordingSeconds % 60).padStart(2, "0")}`, [recordingSeconds]);
@@ -127,7 +164,7 @@ export default function PracticePage() {
         <section className="flex flex-1 items-center justify-center py-10">
           <div className="w-full max-w-3xl text-center">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">
-              {session.round === 0 ? <BrainCircuit className="size-4" /> : <WandSparkles className="size-4" />}{roundLabel}
+              {session.round === 0 ? <BrainCircuit className="size-4" /> : <WandSparkles className="size-4" />}{currentTurn?.source === "ai" ? "AI 动态追问" : roundLabel}
             </div>
             {session.round === 0 && <div className="mb-4 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400"><span>{session.difficulty}</span><span className="flex gap-0.5" aria-label={`${difficultyMeta.stars} 星难度`}>{Array.from({ length: 3 }, (_, index) => <Star key={index} className={`size-3.5 ${index < difficultyMeta.stars ? "fill-current text-amber-400" : "text-slate-200"}`} />)}</span></div>}
             {session.round === 0 && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-blue-100 bg-blue-50/70 px-5 py-3 text-sm leading-6 text-blue-800">{currentTurn.context}</div>}
@@ -178,13 +215,23 @@ export default function PracticePage() {
                 <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
                 <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
               </div>
-              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? "本轮文字会保存为你的真实回答；追问暂为基于回答的本地模拟" : "请重新录制，或在转写框中补充文字后继续"}</p>
+              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.mode === "impromptu" && session.round === 0 ? "确认后，AI 会根据这段回答生成第一次追问" : "本轮文字会保存为你的真实回答" : "请重新录制，或在转写框中补充文字后继续"}</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-blue-600" /> : <TimerReset className="size-10 animate-pulse text-blue-600" />}</div>
               <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? "正在整理本次反馈" : session.mode === "defense" ? "正在准备下一轮深挖" : "正在根据你的回答生成追问"}</p>
-              <p className="mt-2 text-sm text-slate-500">当前使用本地模拟逻辑，真实 AI 接口将在下一步接入</p>
+              <p className="mt-2 text-sm text-slate-500">{session.mode === "impromptu" && session.round === 0 ? "AI 正在阅读你的回答，只生成一个紧扣内容的问题" : "请稍候…"}</p>
+            </div>}
+
+            {stage === "ai-error" && <div className="mt-12">
+              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-amber-50 shadow-[0_22px_60px_rgba(245,158,11,.14)]"><TimerReset className="size-10 text-amber-600" /></div>
+              <p className="mt-6 text-base font-semibold text-slate-950">这次没有生成成功</p>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{aiError}</p>
+              <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]">重新生成</Button>
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6">使用备用追问继续</Button>
+              </div>
             </div>}
           </div>
         </section>
