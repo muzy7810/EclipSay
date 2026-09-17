@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, Star, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
@@ -16,6 +16,8 @@ export default function PracticePage() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
+  const recordingStartPendingRef = useRef(false);
+  const automaticStartAttemptedRef = useRef(false);
   const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
   const {
     errorMessage: transcriptionError,
@@ -23,6 +25,7 @@ export default function PracticePage() {
     reset: resetTranscription,
     setTranscript,
     start: startTranscription,
+    statusMessage: transcriptionStatus,
     stop: stopTranscription,
     transcript,
   } = useSpeechTranscription();
@@ -33,23 +36,36 @@ export default function PracticePage() {
     if (!current) { window.location.href = "/"; return; }
     setSession(current);
     setSeconds(getModeConfig(current.mode).preparationSeconds);
+    automaticStartAttemptedRef.current = false;
     setStage("preparing");
   }, []);
 
   const beginRecording = useCallback(async () => {
+    if (recordingStartPendingRef.current) return;
+    recordingStartPendingRef.current = true;
     setRecordingSeconds(0);
     setRecordingWarning("");
-    const started = await start();
-    if (started) {
-      startTranscription();
-      setStage("recording");
+    try {
+      const started = await start();
+      if (started) {
+        startTranscription();
+        setStage("recording");
+      }
+    } finally {
+      recordingStartPendingRef.current = false;
     }
   }, [start, startTranscription]);
 
   useEffect(() => {
     if (stage !== "preparing") return;
     if (modeConfig.preparationType !== "timed") return;
-    if (seconds <= 0) return;
+    if (seconds <= 0) {
+      if (!automaticStartAttemptedRef.current) {
+        automaticStartAttemptedRef.current = true;
+        void beginRecording();
+      }
+      return;
+    }
     const timer = window.setTimeout(() => setSeconds((value) => value - 1), 1000);
     return () => window.clearTimeout(timer);
   }, [stage, seconds, beginRecording, modeConfig.preparationType]);
@@ -90,6 +106,7 @@ export default function PracticePage() {
     saveSession(next);
     setSession(next);
     setSeconds(modeConfig.preparationSeconds);
+    automaticStartAttemptedRef.current = false;
   }
 
   async function continueAfterAnswer(answered: PracticeSession, currentRound: number, useFallback = false) {
@@ -134,6 +151,7 @@ export default function PracticePage() {
     saveSession(next);
     setSession(next);
     setSeconds(modeConfig.followUpPreparationSeconds);
+    automaticStartAttemptedRef.current = false;
     setStage("preparing");
   }
 
@@ -195,6 +213,8 @@ export default function PracticePage() {
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-[#1428e6] text-white shadow-[0_22px_65px_rgba(20,40,230,.30)]"><span className="absolute inset-0 animate-ping rounded-full bg-blue-400/25" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
               <p className="mt-2 text-sm text-slate-500">正在录音 · 结束回答后显示转写结果</p>
+              {transcriptionStatus && <p className="mx-auto mt-3 max-w-md rounded-2xl border border-blue-100 bg-blue-50 px-4 py-2 text-sm leading-6 text-blue-700">{transcriptionStatus}</p>}
+              {transcriptionError && <p className="mx-auto mt-3 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm leading-6 text-amber-800">{transcriptionError}</p>}
               <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
             </div>}
 

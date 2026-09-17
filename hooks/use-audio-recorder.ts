@@ -5,6 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export type MicrophoneState = "idle" | "requesting" | "granted" | "denied" | "unsupported" | "error";
 export type RecorderState = "idle" | "recording" | "recorded";
 
+function debugRecorder(message: string, details?: Record<string, unknown>) {
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[audio-recorder] ${message}`, details ?? {});
+  }
+}
+
 function getSupportedMimeType() {
   const candidates = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
   return candidates.find((type) => MediaRecorder.isTypeSupported(type));
@@ -19,6 +25,8 @@ export function useAudioRecorder() {
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const audioUrlRef = useRef("");
+  const recordingStartedAtRef = useRef(0);
+  const requestSequenceRef = useRef(0);
   const [errorMessage, setErrorMessage] = useState("");
 
   const clearAudioUrl = useCallback(() => {
@@ -33,6 +41,7 @@ export function useAudioRecorder() {
   }, []);
 
   const reset = useCallback(() => {
+    requestSequenceRef.current += 1;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     releaseMicrophone();
     recorderRef.current = null;
@@ -44,6 +53,8 @@ export function useAudioRecorder() {
   }, [clearAudioUrl, releaseMicrophone]);
 
   const start = useCallback(async () => {
+    const requestId = requestSequenceRef.current + 1;
+    requestSequenceRef.current = requestId;
     setErrorMessage("");
     clearAudioUrl();
     setAudioBlob(null);
@@ -56,16 +67,35 @@ export function useAudioRecorder() {
     }
 
     setMicrophoneState("requesting");
+    const requestStartedAt = Date.now();
+    debugRecorder("microphone request started", { startedAt: new Date(requestStartedAt).toISOString() });
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (requestSequenceRef.current !== requestId) {
+        stream.getTracks().forEach((track) => track.stop());
+        debugRecorder("discarded stale microphone request", { requestId });
+        return false;
+      }
       streamRef.current = stream;
       const mimeType = getSupportedMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      const chunks: Blob[] = [];
+      chunksRef.current = chunks;
       recorderRef.current = recorder;
+      recordingStartedAtRef.current = Date.now();
+      debugRecorder("recording started", {
+        requestDurationMs: recordingStartedAtRef.current - requestStartedAt,
+        mimeType: recorder.mimeType || mimeType || "browser-default",
+      });
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data);
+        if (event.data.size > 0) chunks.push(event.data);
       };
-      recorder.onerror = () => {
+      recorder.onerror = (event) => {
+        if (recorderRef.current !== recorder) return;
+        debugRecorder("MediaRecorder error", {
+          durationMs: Date.now() - recordingStartedAtRef.current,
+          error: "error" in event ? String(event.error) : "unknown",
+        });
         setMicrophoneState("error");
         setErrorMessage("录音出现问题，请重新尝试。");
         setRecorderState("idle");
@@ -76,6 +106,11 @@ export function useAudioRecorder() {
       setRecorderState("recording");
       return true;
     } catch (error) {
+      if (requestSequenceRef.current !== requestId) return false;
+      debugRecorder("microphone request failed", {
+        durationMs: Date.now() - requestStartedAt,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      });
       releaseMicrophone();
       const name = error instanceof DOMException ? error.name : "";
       if (name === "NotAllowedError" || name === "SecurityError") {
@@ -101,6 +136,14 @@ export function useAudioRecorder() {
       return;
     }
 
+    const stopRequestedAt = Date.now();
+    const durationMs = recordingStartedAtRef.current ? stopRequestedAt - recordingStartedAtRef.current : 0;
+    debugRecorder("stop requested", {
+      durationMs,
+      chunks: chunksRef.current.length,
+      mimeType: recorder.mimeType || "audio/webm",
+    });
+
     let settled = false;
     const finish = (blob: Blob | null) => {
       if (settled) return;
@@ -113,11 +156,33 @@ export function useAudioRecorder() {
       setMicrophoneState("error");
       setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
       setRecorderState("idle");
+      const partialBlob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      debugRecorder("stop timed out", {
+        durationMs,
+        stopWaitMs: Date.now() - stopRequestedAt,
+        sizeBytes: partialBlob.size,
+        mimeType: partialBlob.type,
+      });
+      if (partialBlob.size > 0) {
+        const url = URL.createObjectURL(partialBlob);
+        audioUrlRef.current = url;
+        setAudioBlob(partialBlob);
+        setAudioUrl(url);
+        setRecorderState("recorded");
+        finish(partialBlob);
+        return;
+      }
       finish(null);
-    }, 2500);
+    }, 10000);
 
     recorder.onstop = () => {
       const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      debugRecorder("recording finalized", {
+        durationMs,
+        stopWaitMs: Date.now() - stopRequestedAt,
+        sizeBytes: blob.size,
+        mimeType: blob.type,
+      });
       if (blob.size > 0) {
         const url = URL.createObjectURL(blob);
         audioUrlRef.current = url;
@@ -134,7 +199,11 @@ export function useAudioRecorder() {
     };
     try {
       recorder.stop();
-    } catch {
+    } catch (error) {
+      debugRecorder("stop failed", {
+        durationMs,
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      });
       setMicrophoneState("error");
       setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
       setRecorderState("idle");
@@ -143,6 +212,7 @@ export function useAudioRecorder() {
   }), [audioBlob, releaseMicrophone]);
 
   useEffect(() => () => {
+    requestSequenceRef.current += 1;
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     releaseMicrophone();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
