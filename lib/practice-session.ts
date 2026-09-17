@@ -1,23 +1,102 @@
-export type PracticeMode = "random" | "opinion" | "scenario";
+export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
-export type QuestionDifficulty = "入门" | "进阶" | "挑战";
+export type QuestionDifficulty = "简单" | "普通" | "困难";
+
+export interface ModeConfig {
+  id: PracticeMode;
+  name: string;
+  description: string;
+  flowLabel: string;
+  startLabel: string;
+  preparationType: "timed" | "research";
+  preparationSeconds: number;
+  followUpPreparationSeconds: number;
+  followUpCount: number;
+  preparationHint: string;
+  answerLabel: string;
+  conversationStyle: string;
+  questionGenerationPrompt: string;
+  feedbackPrompt: string;
+  recommended?: boolean;
+}
 
 export interface Turn {
   question: string;
   answer?: string;
   questionId?: string;
   topic?: string;
+  context?: string;
   difficulty?: QuestionDifficulty;
 }
+
 export interface PracticeSession {
-  id: string; mode: PracticeMode; modeName: string; stage: PracticeStage;
-  round: number; turns: Turn[]; startedAt: string;
+  id: string;
+  mode: PracticeMode;
+  modeName: string;
+  difficulty: QuestionDifficulty;
+  stage: PracticeStage;
+  round: number;
+  followUpCount: number;
+  turns: Turn[];
+  startedAt: string;
 }
 
-export const MODES: Array<{ id: PracticeMode; name: string; description: string; recommended?: boolean }> = [
-  { id: "random", name: "随机话题", description: "从生活、科技与社会议题中随机抽取", recommended: true },
-  { id: "opinion", name: "观点表达", description: "围绕一个有讨论空间的问题形成观点" },
-  { id: "scenario", name: "真实场景", description: "模拟面试、汇报或临时会议发言" },
+export const MODES: ModeConfig[] = [
+  {
+    id: "impromptu",
+    name: "即兴表达",
+    description: "快速组织观点，应对开放问题与追问",
+    flowLabel: "看到问题 → 立即表达 → 2 次追问",
+    startLabel: "开始即兴练习",
+    preparationType: "timed",
+    preparationSeconds: 30,
+    followUpPreparationSeconds: 12,
+    followUpCount: 2,
+    preparationHint: "可以从「观点 · 原因 · 例子」开始组织",
+    answerLabel: "开始回答",
+    conversationStyle: "开放、自然，逐步要求补充论据、例子或回应反方观点。",
+    questionGenerationPrompt: "从广泛主题中生成一个适合即兴表达的开放问题，不限定科技、生活或社会分类。",
+    feedbackPrompt: "分析观点明确度、结构、论据、相关性、重复、逻辑跳跃、追问应对和表达简洁度。",
+    recommended: true,
+  },
+  {
+    id: "concept",
+    name: "概念解释",
+    description: "快速理解陌生概念，并把复杂内容讲清楚",
+    flowLabel: "获得关键词 → 查阅理解 → 解释 → 知识追问",
+    startLabel: "开始概念练习",
+    preparationType: "research",
+    preparationSeconds: 0,
+    followUpPreparationSeconds: 12,
+    followUpCount: 2,
+    preparationHint: "允许查阅资料。理解后，请用自己的语言向完全不了解它的人解释。",
+    answerLabel: "开始解释",
+    conversationStyle: "像认真求知的听众，验证准确性、边界条件、相似概念和现实应用。",
+    questionGenerationPrompt: "从商业、科技、经济与社会科学中选择一个适合费曼式表达训练的概念。",
+    feedbackPrompt: "分析概念准确性、关键遗漏、事实错误、通俗程度、例子质量和追问中的理解稳定性。",
+  },
+  {
+    id: "defense",
+    name: "模拟答辩",
+    description: "模拟真实面试与答辩，接受连续深度追问",
+    flowLabel: "进入场景 → 回答 → 5 轮连续深挖",
+    startLabel: "开始模拟答辩",
+    preparationType: "timed",
+    preparationSeconds: 30,
+    followUpPreparationSeconds: 6,
+    followUpCount: 5,
+    preparationHint: "先明确你的角色、核心结论和可以支撑它的事实",
+    answerLabel: "开始答辩",
+    conversationStyle: "像审慎但尊重人的面试官或评委，持续验证事实、数据、逻辑与个人贡献。",
+    questionGenerationPrompt: "给出一个具体的求职面试、项目答辩、论文或比赛答辩场景和首个问题。",
+    feedbackPrompt: "分析回答可信度、细节充分度、逻辑防守、个人贡献、压力应对和连续表达稳定性。",
+  },
+];
+
+export const DIFFICULTIES: Array<{ id: QuestionDifficulty; stars: 1 | 2 | 3; description: string }> = [
+  { id: "简单", stars: 1, description: "熟悉主题，容易形成回答" },
+  { id: "普通", stars: 2, description: "需要分析、举例和组织" },
+  { id: "困难", stars: 3, description: "需要处理冲突、边界或质疑" },
 ];
 
 export interface PracticeQuestion {
@@ -25,93 +104,87 @@ export interface PracticeQuestion {
   text: string;
   topic: string;
   difficulty: QuestionDifficulty;
+  context?: string;
 }
 
 export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
-  random: [
-    { id: "r01", text: "短视频让我们的生活变好了吗？", topic: "数字生活", difficulty: "入门" },
-    { id: "r02", text: "如果一周只能工作四天，会发生什么？", topic: "工作方式", difficulty: "入门" },
-    { id: "r03", text: "AI 会让人变得更聪明还是更懒？", topic: "人工智能", difficulty: "入门" },
-    { id: "r04", text: "推荐算法是在帮助我们选择，还是在替我们做决定？", topic: "数字生活", difficulty: "进阶" },
-    { id: "r05", text: "完全无现金的生活会更方便吗？", topic: "生活方式", difficulty: "入门" },
-    { id: "r06", text: "如果城市变成全天 24 小时运转，会带来哪些变化？", topic: "城市生活", difficulty: "挑战" },
-    { id: "r07", text: "一个爱好一定要有实际用处吗？", topic: "个人成长", difficulty: "入门" },
-    { id: "r08", text: "只在网上认识的朋友，算真正的朋友吗？", topic: "人际关系", difficulty: "入门" },
-    { id: "r09", text: "旅行中拍很多照片，会增加还是减少旅行的体验？", topic: "生活方式", difficulty: "入门" },
-    { id: "r10", text: "智能设备让家人更亲近，还是更疏远？", topic: "家庭关系", difficulty: "进阶" },
-    { id: "r11", text: "我们今天面临的是信息不足，还是信息过多？", topic: "信息社会", difficulty: "进阶" },
-    { id: "r12", text: "如果社交平台隐藏点赞数，人们会表达得更真实吗？", topic: "社交媒体", difficulty: "进阶" },
-    { id: "r13", text: "公共场所是否应该限制大声接打电话？", topic: "公共规则", difficulty: "入门" },
-    { id: "r14", text: "个性化广告带来的便利，值得用隐私来交换吗？", topic: "科技伦理", difficulty: "挑战" },
-    { id: "r15", text: "年轻人应该尽早确定长期职业方向吗？", topic: "职业成长", difficulty: "进阶" },
-    { id: "r16", text: "外卖越来越方便，会让人失去做饭的能力吗？", topic: "生活方式", difficulty: "入门" },
-    { id: "r17", text: "智能家居让生活更简单，还是增加了新的麻烦？", topic: "科技生活", difficulty: "进阶" },
-    { id: "r18", text: "购买二手物品会成为更主流的生活方式吗？", topic: "消费观念", difficulty: "进阶" },
-    { id: "r19", text: "AI 生成的文章、图片和视频是否都应该明确标注？", topic: "人工智能", difficulty: "挑战" },
-    { id: "r20", text: "如果必须关闭手机一天，你的生活会发生什么变化？", topic: "数字生活", difficulty: "入门" },
+  impromptu: [
+    { id: "i01", text: "一个爱好一定要有实际用处吗？", topic: "个人成长", difficulty: "简单" },
+    { id: "i02", text: "如果必须关闭手机一天，你会怎样安排这一天？", topic: "日常生活", difficulty: "简单" },
+    { id: "i03", text: "旅行时应该提前做好完整计划，还是保留更多随机性？", topic: "旅行", difficulty: "简单" },
+    { id: "i04", text: "朋友之间最重要的是兴趣相同，还是价值观相近？", topic: "人际关系", difficulty: "简单" },
+    { id: "i05", text: "坚持阅读纸质书，在今天还有特别价值吗？", topic: "阅读", difficulty: "简单" },
+    { id: "i06", text: "大学生有必要刻意培养个人品牌吗？", topic: "校园成长", difficulty: "简单" },
+    { id: "i07", text: "一顿好饭更重要的是味道，还是一起吃饭的人？", topic: "生活体验", difficulty: "简单" },
+    { id: "i08", text: "AI 会让普通人的表达能力变得更重要，还是更不重要？", topic: "人工智能", difficulty: "普通" },
+    { id: "i09", text: "如果一份高薪工作严重影响生活质量，你会如何权衡？", topic: "职业选择", difficulty: "普通" },
+    { id: "i10", text: "短视频是在帮助人获取信息，还是在削弱人的思考能力？", topic: "媒介", difficulty: "普通" },
+    { id: "i11", text: "学校更应该教会学生知识，还是教会学生学习的方法？", topic: "教育", difficulty: "普通" },
+    { id: "i12", text: "远程办公让团队更高效，还是更难建立信任？", topic: "职场", difficulty: "普通" },
+    { id: "i13", text: "一家新品牌应该先追求产品质量，还是先追求市场曝光？", topic: "商业", difficulty: "普通" },
+    { id: "i14", text: "我们应该主动维持不再亲近的关系吗？", topic: "人际关系", difficulty: "普通" },
+    { id: "i15", text: "推荐算法是在帮助我们选择，还是在缩小我们的视野？", topic: "互联网", difficulty: "困难" },
+    { id: "i16", text: "为了提高公共安全，可以在多大程度上牺牲个人隐私？", topic: "公共议题", difficulty: "困难" },
+    { id: "i17", text: "城市发展应该优先提高效率，还是保护原有生活方式？", topic: "城市与文化", difficulty: "困难" },
+    { id: "i18", text: "当多数人的选择可能伤害少数人时，应该如何制定规则？", topic: "社会规则", difficulty: "困难" },
+    { id: "i19", text: "企业追求增长和承担社会责任发生冲突时，应优先考虑什么？", topic: "商业伦理", difficulty: "困难" },
+    { id: "i20", text: "如果 AI 可以创作优秀作品，人类创作者的价值将体现在哪里？", topic: "文化创作", difficulty: "困难" },
   ],
-  opinion: [
-    { id: "o01", text: "大学生应该把更多时间用于实习还是课堂学习？", topic: "教育成长", difficulty: "入门" },
-    { id: "o02", text: "远程办公会成为未来工作的主流吗？", topic: "工作方式", difficulty: "进阶" },
-    { id: "o03", text: "一个好观点更需要严密的逻辑，还是生动的故事？", topic: "表达沟通", difficulty: "入门" },
-    { id: "o04", text: "选择第一份工作时，薪资和成长空间哪个更重要？", topic: "职业选择", difficulty: "入门" },
-    { id: "o05", text: "失败经历是成长的必要条件吗？", topic: "个人成长", difficulty: "进阶" },
-    { id: "o06", text: "团队做决定时，应该服从多数意见还是专业意见？", topic: "团队协作", difficulty: "挑战" },
-    { id: "o07", text: "大学是否应该把公开表达设为必修课？", topic: "教育成长", difficulty: "进阶" },
-    { id: "o08", text: "社交平台实行实名制，会让讨论环境变得更好吗？", topic: "社会治理", difficulty: "挑战" },
-    { id: "o09", text: "公司是否应该要求员工固定时间到办公室工作？", topic: "工作方式", difficulty: "进阶" },
-    { id: "o10", text: "学校是否应该限制学生使用 AI 工具完成作业？", topic: "人工智能", difficulty: "挑战" },
-    { id: "o11", text: "直播带货让消费者的选择变多了，还是更容易冲动消费？", topic: "消费观念", difficulty: "进阶" },
-    { id: "o12", text: "公众人物应该让渡更多个人隐私吗？", topic: "公共议题", difficulty: "挑战" },
-    { id: "o13", text: "年轻人在升学或工作前安排一年间隔年，值得鼓励吗？", topic: "人生选择", difficulty: "进阶" },
-    { id: "o14", text: "线上会议是否应该默认要求所有人打开摄像头？", topic: "工作沟通", difficulty: "入门" },
-    { id: "o15", text: "标准化考试仍然是相对公平的选拔方式吗？", topic: "教育评价", difficulty: "挑战" },
-    { id: "o16", text: "大城市的公共交通是否应该完全免费？", topic: "城市治理", difficulty: "挑战" },
-    { id: "o17", text: "长期计划和随机应变，哪个对个人发展更重要？", topic: "个人成长", difficulty: "进阶" },
-    { id: "o18", text: "管理者是否应该向团队公开所有重要决策信息？", topic: "团队管理", difficulty: "挑战" },
-    { id: "o19", text: "创造力主要来自天赋，还是可以通过训练获得？", topic: "能力成长", difficulty: "入门" },
-    { id: "o20", text: "与人意见不合时，直接表达比维护关系更重要吗？", topic: "人际沟通", difficulty: "进阶" },
+  concept: [
+    { id: "c01", text: "沉没成本", topic: "决策", difficulty: "简单" },
+    { id: "c02", text: "幸存者偏差", topic: "思维偏差", difficulty: "简单" },
+    { id: "c03", text: "通货膨胀", topic: "经济", difficulty: "简单" },
+    { id: "c04", text: "网络效应", topic: "商业", difficulty: "简单" },
+    { id: "c05", text: "用户画像", topic: "产品", difficulty: "简单" },
+    { id: "c06", text: "MVP（最小可行产品）", topic: "产品", difficulty: "简单" },
+    { id: "c07", text: "零和博弈", topic: "博弈", difficulty: "简单" },
+    { id: "c08", text: "机会成本", topic: "经济", difficulty: "普通" },
+    { id: "c09", text: "边际成本", topic: "经济", difficulty: "普通" },
+    { id: "c10", text: "A/B Test", topic: "实验", difficulty: "普通" },
+    { id: "c11", text: "API", topic: "技术", difficulty: "普通" },
+    { id: "c12", text: "SaaS", topic: "商业", difficulty: "普通" },
+    { id: "c13", text: "推荐算法", topic: "技术", difficulty: "普通" },
+    { id: "c14", text: "长尾效应", topic: "商业", difficulty: "普通" },
+    { id: "c15", text: "大语言模型（LLM）", topic: "人工智能", difficulty: "困难" },
+    { id: "c16", text: "规模经济", topic: "经济", difficulty: "困难" },
+    { id: "c17", text: "认知失调", topic: "心理学", difficulty: "困难" },
+    { id: "c18", text: "纳什均衡", topic: "博弈论", difficulty: "困难" },
+    { id: "c19", text: "双边市场", topic: "平台经济", difficulty: "困难" },
+    { id: "c20", text: "因果关系与相关关系", topic: "研究方法", difficulty: "困难" },
   ],
-  scenario: [
-    { id: "s01", text: "面试官问：为什么我们应该选择你？", topic: "求职面试", difficulty: "入门" },
-    { id: "s02", text: "会议临时请你说明项目延期的原因和下一步计划。", topic: "工作汇报", difficulty: "进阶" },
-    { id: "s03", text: "请用一分钟向同学介绍一个你最近学到的新知识。", topic: "课堂表达", difficulty: "入门" },
-    { id: "s04", text: "汇报中有人突然质疑你的数据不可靠，你会怎样回应？", topic: "现场应变", difficulty: "挑战" },
-    { id: "s05", text: "一名队友没有按时完成任务，请你和他沟通并推动项目继续。", topic: "团队协作", difficulty: "进阶" },
-    { id: "s06", text: "加入一个新团队，请用一分钟完成自我介绍。", topic: "职场沟通", difficulty: "入门" },
-    { id: "s07", text: "你需要向负责人申请更多预算或人力，请说明理由。", topic: "资源争取", difficulty: "挑战" },
-    { id: "s08", text: "客户对结果非常不满意，请你先回应情绪，再提出解决办法。", topic: "客户沟通", difficulty: "挑战" },
-    { id: "s09", text: "课堂讨论中你的观点与大多数人不同，请清楚表达并支持自己的立场。", topic: "课堂表达", difficulty: "进阶" },
-    { id: "s10", text: "别人突然问到一个你不了解的问题，你会怎样现场回应？", topic: "现场应变", difficulty: "入门" },
-    { id: "s11", text: "在电梯里偶遇一位潜在合作伙伴，请用一分钟介绍你的想法。", topic: "商务表达", difficulty: "进阶" },
-    { id: "s12", text: "临时请你主持一场活动的开场，请让现场快速进入状态。", topic: "公众表达", difficulty: "进阶" },
-    { id: "s13", text: "请向完全不了解这个领域的人解释一个复杂概念。", topic: "解释能力", difficulty: "进阶" },
-    { id: "s14", text: "同事临时把额外任务交给你，但你目前无法承担，请礼貌拒绝。", topic: "职场沟通", difficulty: "进阶" },
-    { id: "s15", text: "绩效沟通中，负责人问你最需要改进的地方是什么。", topic: "职场沟通", difficulty: "入门" },
-    { id: "s16", text: "演示过程中设备突然故障，请你不依赖幻灯片继续完成说明。", topic: "现场应变", difficulty: "挑战" },
-    { id: "s17", text: "团队不愿意使用一个新工具，请你说服大家尝试。", topic: "说服沟通", difficulty: "挑战" },
-    { id: "s18", text: "你发现自己刚才提供了错误信息，请立即向大家更正并说明。", topic: "危机沟通", difficulty: "进阶" },
-    { id: "s19", text: "你不同意负责人的方案，请在尊重对方的前提下提出不同意见。", topic: "向上沟通", difficulty: "挑战" },
-    { id: "s20", text: "会议即将结束，请用一分钟总结共识、分歧和下一步行动。", topic: "会议表达", difficulty: "进阶" },
+  defense: [
+    { id: "d01", context: "你正在参加一场实习生面试。", text: "请做一分钟自我介绍，并说明你为什么适合这个岗位。", topic: "求职面试", difficulty: "简单" },
+    { id: "d02", context: "你正在参加校园社团负责人竞选。", text: "请介绍你的优势，以及你准备解决的第一个问题。", topic: "竞选答辩", difficulty: "简单" },
+    { id: "d03", context: "你需要向团队复盘一次合作经历。", text: "请介绍你的角色、采取的行动和最终结果。", topic: "经历深挖", difficulty: "简单" },
+    { id: "d04", context: "老师正在检查你对课程项目的理解。", text: "请说明项目要解决的问题，以及你采用这个方案的原因。", topic: "课程答辩", difficulty: "简单" },
+    { id: "d05", context: "你正在向部门负责人汇报一个延期项目。", text: "请解释延期原因、当前风险和下一步计划。", topic: "工作答辩", difficulty: "简单" },
+    { id: "d06", context: "你正在申请一项活动预算。", text: "请说明为什么这项投入是必要的，以及预期效果。", topic: "资源争取", difficulty: "简单" },
+    { id: "d07", context: "你正在参加产品经理实习生面试。", text: "请介绍一个你做过的项目，并说明你具体负责什么。", topic: "求职面试", difficulty: "普通" },
+    { id: "d08", context: "你正在向评委介绍一款面向大学生的 AI 产品。", text: "请说明它解决了什么真实问题，以及用户为什么需要它。", topic: "产品答辩", difficulty: "普通" },
+    { id: "d09", context: "你正在进行毕业论文中期答辩。", text: "请说明你的核心研究问题、方法和目前结论。", topic: "论文答辩", difficulty: "普通" },
+    { id: "d10", context: "你负责的活动参与人数低于预期。", text: "请复盘主要原因，并说明你会如何重新设计。", topic: "项目复盘", difficulty: "普通" },
+    { id: "d11", context: "你正在向管理层提议引入一个新工具。", text: "请说明它能解决什么问题，以及为什么值得现在投入。", topic: "方案答辩", difficulty: "普通" },
+    { id: "d12", context: "面试官要求你证明自己的数据分析能力。", text: "请介绍一次你使用数据影响决策的经历。", topic: "能力验证", difficulty: "普通" },
+    { id: "d13", context: "你正在向客户解释一次没有达到目标的交付。", text: "请说明问题、责任和补救方案。", topic: "客户沟通", difficulty: "普通" },
+    { id: "d14", context: "比赛评委认为你的方案与现有产品差异不大。", text: "请说明你的核心差异和不可替代性。", topic: "比赛答辩", difficulty: "困难" },
+    { id: "d15", context: "投资人质疑你的产品可以被通用 AI 工具轻易替代。", text: "请说明用户为什么仍然需要你的产品。", topic: "商业答辩", difficulty: "困难" },
+    { id: "d16", context: "论文评委认为你的样本量不足以支持结论。", text: "请解释样本选择，并回应这一质疑。", topic: "论文答辩", difficulty: "困难" },
+    { id: "d17", context: "管理层认为你的项目投入过高、回报不确定。", text: "请说明为什么应该继续，以及停止项目的代价。", topic: "项目答辩", difficulty: "困难" },
+    { id: "d18", context: "面试官怀疑你夸大了自己在团队项目中的贡献。", text: "请清楚区分个人贡献、团队贡献和可验证的结果。", topic: "经历验证", difficulty: "困难" },
+    { id: "d19", context: "评委临时改变条件：预算减少一半、时间缩短三分之一。", text: "请重新确定优先级，并说明你会放弃什么。", topic: "压力决策", difficulty: "困难" },
+    { id: "d20", context: "你的方案上线后用户留存明显低于预期。", text: "请判断最可能的问题，并设计验证顺序。", topic: "产品答辩", difficulty: "困难" },
   ],
 };
 
-const MOCK_ANSWERS = [
-  "我认为这件事有两面性。它确实提高了效率，也让信息更容易获得，但如果缺少主动选择，人很容易被内容牵着走。关键不只是工具本身，而是我们怎么使用它。",
-  "我觉得限制可以解决一部分问题，但很难从根本上改变习惯。更重要的是让用户意识到自己的使用目的，并且给他们更清楚的时间提醒和选择权。",
-  "我会先说明自己的核心判断，再解释原因。如果平台和用户都承担一部分责任，既优化推荐机制，也建立个人使用边界，效果会比单一限制更持久。",
-];
+const RECENT_QUESTIONS_KEY = "speakup-recent-questions-v2";
 
-export function createSession(mode: PracticeMode): PracticeSession {
-  const modeInfo = MODES.find((item) => item.id === mode) ?? MODES[0];
-  const question = drawMainQuestion(mode);
-  return {
-    id: crypto.randomUUID(), mode, modeName: modeInfo.name, stage: "preparing", round: 0,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, difficulty: question.difficulty }], startedAt: new Date().toISOString(),
-  };
+export function getModeConfig(mode: PracticeMode): ModeConfig {
+  return MODES.find((item) => item.id === mode) ?? MODES[0];
 }
 
-const RECENT_QUESTIONS_KEY = "speakup-recent-questions";
+export function getDifficultyMeta(difficulty: QuestionDifficulty) {
+  return DIFFICULTIES.find((item) => item.id === difficulty) ?? DIFFICULTIES[1];
+}
 
 function readRecentQuestions(): Partial<Record<PracticeMode, string[]>> {
   if (typeof window === "undefined") return {};
@@ -122,8 +195,8 @@ function readRecentQuestions(): Partial<Record<PracticeMode, string[]>> {
   }
 }
 
-export function drawMainQuestion(mode: PracticeMode): PracticeQuestion {
-  const pool = QUESTION_BANK[mode];
+export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty): PracticeQuestion {
+  const pool = QUESTION_BANK[mode].filter((question) => question.difficulty === difficulty);
   const history = readRecentQuestions();
   const recent = history[mode] ?? [];
   const available = pool.filter((question) => !recent.includes(question.id));
@@ -131,30 +204,76 @@ export function drawMainQuestion(mode: PracticeMode): PracticeQuestion {
   const selected = candidates[Math.floor(Math.random() * candidates.length)];
 
   if (typeof window !== "undefined") {
-    history[mode] = [...recent, selected.id].slice(-6);
+    history[mode] = [...recent, selected.id].slice(-5);
     window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history));
   }
   return selected;
 }
 
-export function replaceMainQuestion(session: PracticeSession): PracticeSession {
-  const question = drawMainQuestion(session.mode);
+export function createSession(mode: PracticeMode, difficulty: QuestionDifficulty = "普通"): PracticeSession {
+  const modeInfo = getModeConfig(mode);
+  const question = drawMainQuestion(mode, difficulty);
   return {
-    ...session,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, difficulty: question.difficulty }],
+    id: crypto.randomUUID(),
+    mode,
+    modeName: modeInfo.name,
+    difficulty,
+    stage: "preparing",
+    round: 0,
+    followUpCount: modeInfo.followUpCount,
+    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty }],
+    startedAt: new Date().toISOString(),
   };
 }
 
-export function mockAnswer(round: number) { return MOCK_ANSWERS[Math.min(round, MOCK_ANSWERS.length - 1)]; }
-
-export function createFollowUp(session: PracticeSession): string {
-  if (session.round === 0) return "你提到了“关键在于如何使用”。如果只允许提出一条具体改进措施，你会选择什么？";
-  return "如果有人认为个人自律并不可靠，你会怎样回应，并进一步支持自己的观点？";
+export function replaceMainQuestion(session: PracticeSession): PracticeSession {
+  const question = drawMainQuestion(session.mode, session.difficulty);
+  return {
+    ...session,
+    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty }],
+  };
 }
 
-export function saveSession(session: PracticeSession) { window.sessionStorage.setItem("speakup-session", JSON.stringify(session)); }
+function answerExcerpt(session: PracticeSession) {
+  const answer = session.turns[session.turns.length - 1]?.answer?.replace(/\s+/g, "").slice(0, 22);
+  return answer ? `“${answer}${answer.length >= 22 ? "…" : ""}”` : "刚才的回答";
+}
+
+export function createFollowUp(session: PracticeSession): string {
+  const excerpt = answerExcerpt(session);
+  const index = Math.min(session.round, session.followUpCount - 1);
+  const templates: Record<PracticeMode, Array<(value: string) => string>> = {
+    impromptu: [
+      (value) => `你刚才提到${value}。能否用一个具体例子进一步支持这个判断？`,
+      (value) => `如果有人不同意${value}，你认为对方最有力的理由是什么？你会怎样回应？`,
+    ],
+    concept: [
+      (value) => `基于你刚才的解释${value}，请举一个现实中的例子，让完全不了解这个概念的人也能看懂。`,
+      (value) => `你刚才把概念解释为${value}。它在什么情况下可能不适用，或者最容易和什么概念混淆？`,
+    ],
+    defense: [
+      (value) => `你刚才提到${value}。其中最关键的事实或数据是什么？`,
+      () => "为什么选择这种做法？当时还有哪些方案，你排除了什么？",
+      () => "这项结果中，哪些是你的个人贡献？别人可以如何验证？",
+      () => "如果核心假设不成立，你会最先调整哪一部分？为什么？",
+      () => "如果重新做一次，你认为当前方案最大的缺陷是什么？你会如何修正？",
+    ],
+  };
+  return templates[session.mode][index](excerpt);
+}
+
+export function saveSession(session: PracticeSession) {
+  window.sessionStorage.setItem("speakup-session", JSON.stringify(session));
+}
+
 export function loadSession(): PracticeSession | null {
   const value = window.sessionStorage.getItem("speakup-session");
   if (!value) return null;
-  try { return JSON.parse(value) as PracticeSession; } catch { return null; }
+  try {
+    const parsed = JSON.parse(value) as PracticeSession;
+    if (!MODES.some((mode) => mode.id === parsed.mode)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
