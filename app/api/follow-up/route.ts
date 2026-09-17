@@ -12,6 +12,18 @@ type OpenAIResponse = {
   output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
 };
 
+type OpenAIErrorResponse = {
+  error?: { code?: string | null; message?: string; type?: string };
+};
+
+function publicErrorMessage(status: number, code?: string | null) {
+  if (code === "insufficient_quota") return "OpenAI API 当前没有可用额度，请检查 API 账单或使用限额。";
+  if (status === 401 || code === "invalid_api_key") return "OpenAI API 密钥未通过验证，需要重新配置。";
+  if (status === 403 || code === "model_not_found") return "当前 OpenAI 项目暂时没有所选模型的访问权限。";
+  if (status === 429) return "AI 请求过于频繁，请稍等片刻后重试。";
+  return "AI 暂时没有成功生成追问，请重试。";
+}
+
 function readOutputText(payload: OpenAIResponse) {
   if (payload.output_text?.trim()) return payload.output_text.trim();
   return payload.output
@@ -68,7 +80,15 @@ export async function POST(request: Request) {
     });
 
     if (!response.ok) {
-      return Response.json({ error: "AI 暂时没有成功生成追问，请重试。" }, { status: 502 });
+      const providerError = await response.json().catch(() => ({})) as OpenAIErrorResponse;
+      const code = providerError.error?.code;
+      console.error("openai_follow_up_failed", {
+        status: response.status,
+        code: code ?? "unknown",
+        type: providerError.error?.type ?? "unknown",
+        message: providerError.error?.message?.slice(0, 240) ?? "No provider message",
+      });
+      return Response.json({ error: publicErrorMessage(response.status, code) }, { status: 502 });
     }
 
     const followUp = readOutputText(await response.json() as OpenAIResponse);
@@ -76,7 +96,8 @@ export async function POST(request: Request) {
       return Response.json({ error: "AI 返回了空的追问，请重试。" }, { status: 502 });
     }
     return Response.json({ question: followUp.replace(/^[“\"']|[”\"']$/g, "") });
-  } catch {
+  } catch (error) {
+    console.error("openai_follow_up_transport_failed", error instanceof Error ? error.message : "Unknown transport error");
     return Response.json({ error: "AI 服务暂时无法连接，请重试。" }, { status: 502 });
   }
 }
