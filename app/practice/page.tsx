@@ -95,7 +95,7 @@ export default function PracticePage() {
 
     let nextQuestion = createFollowUp(answered);
     let source: "ai" | "fallback" = "fallback";
-    const shouldUseAi = answered.mode === "impromptu" && currentRound === 0 && !useFallback;
+    const shouldUseAi = !useFallback;
     if (shouldUseAi) {
       try {
         const response = await fetch("/api/follow-up", {
@@ -103,9 +103,8 @@ export default function PracticePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode: answered.mode,
-            question: answered.turns[0]?.question,
-            answer: answered.turns[currentRound]?.answer,
             difficulty: answered.difficulty,
+            turns: answered.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
           }),
         });
         const result = await response.json() as { question?: string; error?: string };
@@ -215,13 +214,13 @@ export default function PracticePage() {
                 <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
                 <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
               </div>
-              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.mode === "impromptu" && session.round === 0 ? "确认后，AI 会根据这段回答生成第一次追问" : "本轮文字会保存为你的真实回答" : "请重新录制，或在转写框中补充文字后继续"}</p>
+              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.round < session.followUpCount ? "确认后，AI 会结合完整对话生成下一次追问" : "本轮文字会保存为你的真实回答" : "请重新录制，或在转写框中补充文字后继续"}</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-blue-600" /> : <TimerReset className="size-10 animate-pulse text-blue-600" />}</div>
               <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? "正在整理本次反馈" : session.mode === "defense" ? "正在准备下一轮深挖" : "正在根据你的回答生成追问"}</p>
-              <p className="mt-2 text-sm text-slate-500">{session.mode === "impromptu" && session.round === 0 ? "AI 正在阅读你的回答，只生成一个紧扣内容的问题" : "请稍候…"}</p>
+              <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? "AI 正在阅读完整对话，生成一个紧扣内容的问题" : "请稍候…"}</p>
             </div>}
 
             {stage === "ai-error" && <div className="mt-12">
