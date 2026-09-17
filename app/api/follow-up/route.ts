@@ -17,6 +17,7 @@ type OpenAIErrorResponse = {
 };
 
 function publicErrorMessage(status: number, code?: string | null) {
+  if (code === "billing_not_active") return "OpenAI API 尚未启用计费，请先在 API 平台添加付款方式或充值额度。";
   if (code === "insufficient_quota") return "OpenAI API 当前没有可用额度，请检查 API 账单或使用限额。";
   if (status === 401 || code === "invalid_api_key") return "OpenAI API 密钥未通过验证，需要重新配置。";
   if (status === 403 || code === "model_not_found") return "当前 OpenAI 项目暂时没有所选模型的访问权限。";
