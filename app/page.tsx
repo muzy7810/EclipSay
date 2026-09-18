@@ -33,8 +33,8 @@ export default function Home() {
           </a>
         </header>
 
-        <section className="flex flex-1 justify-center pt-14 sm:pt-20 lg:pt-24">
-          <div className="w-full max-w-[1040px] self-start rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,.056)] sm:p-8 lg:p-10">
+        <section className="flex flex-1 items-center justify-center py-8 sm:py-10">
+          <div className="w-full max-w-[1040px] rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,.056)] sm:p-8 lg:p-10">
             <div className="mb-6 px-1">
               <p className="text-base font-semibold text-slate-950">选择训练模式</p>
             </div>
@@ -49,7 +49,7 @@ export default function Home() {
                     type="button"
                     onClick={() => setSelectedMode(mode.id)}
                     aria-pressed={selected}
-                    className={`group relative flex min-h-[230px] flex-col rounded-2xl border p-5 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:p-6 lg:min-h-[260px] lg:p-7 ${
+                    className={`group relative flex min-h-[230px] flex-col rounded-2xl border p-5 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:p-6 lg:min-h-[340px] lg:p-7 ${
                       selected
                         ? "border-primary/80 bg-primary/5"
                         : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50/60"
