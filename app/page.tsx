@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { DIFFICULTIES, MODES, createSession, type PracticeMode, type QuestionDifficulty } from "@/lib/practice-session";
 
 const modeCopy: Record<PracticeMode, { description: string; flow: string }> = {
@@ -21,23 +19,22 @@ const modeCopy: Record<PracticeMode, { description: string; flow: string }> = {
 };
 
 export default function Home() {
-  const router = useRouter();
   const [selectedMode, setSelectedMode] = useState<PracticeMode>("impromptu");
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>("普通");
 
   function startPractice() {
     window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, difficulty)));
-    router.push("/practice");
+    window.location.href = "/practice";
   }
 
   return (
     <main className="min-h-screen px-5 pb-12 sm:px-8 sm:pb-16">
       <div className="mx-auto max-w-[1024px]">
         <header className="flex h-20 items-center border-b border-neutral-200/90 sm:h-24">
-          <Link href="/" className="inline-flex items-baseline gap-2.5" aria-label="EclipSay 即言首页">
+          <a href="/" className="inline-flex items-baseline gap-2.5" aria-label="EclipSay 即言首页">
             <span className="text-[19px] font-semibold tracking-[-0.045em] text-neutral-950">EclipSay</span>
             <span className="text-sm font-medium tracking-[0.08em] text-neutral-400">即言</span>
-          </Link>
+          </a>
         </header>
 
         <section className="pb-16 pt-16 text-center sm:pb-20 sm:pt-24">
