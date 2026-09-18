@@ -25,7 +25,7 @@ export default function Home() {
       <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-[1080px] flex-col">
         <header className="flex items-center">
           <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay 即言首页">
-            <span className="grid size-9 place-items-center rounded-xl bg-[#3146b8] text-sm font-semibold text-white">E</span>
+            <span className="grid size-9 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">E</span>
             <span className="flex items-baseline gap-2">
               <span className="text-lg font-semibold tracking-[-0.035em] text-slate-950">EclipSay</span>
               <span className="text-sm font-medium tracking-[0.06em] text-slate-400">即言</span>
@@ -37,7 +37,7 @@ export default function Home() {
           <div className="max-w-md">
             <h1 className="text-balance text-[clamp(2.25rem,4.2vw,2.625rem)] font-semibold leading-[1.14] tracking-[-0.045em] text-slate-950">
               今天想训练哪种
-              <span className="block text-[#3146b8]">表达能力？</span>
+              <span className="block text-primary">表达能力？</span>
             </h1>
             <p className="mt-6 max-w-sm text-base leading-7 text-slate-600">
               选择一种模式，开始一次专注的表达练习。
@@ -59,15 +59,15 @@ export default function Home() {
                     type="button"
                     onClick={() => setSelectedMode(mode.id)}
                     aria-pressed={selected}
-                    className={`group flex min-h-24 items-center gap-4 rounded-2xl border p-3.5 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3146b8]/30 sm:px-5 sm:py-4 ${
+                    className={`group flex min-h-24 items-center gap-4 rounded-2xl border p-3.5 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:px-5 sm:py-4 ${
                       selected
-                        ? "border-[#4b5fc5] bg-[#f4f6ff]"
+                        ? "border-primary/80 bg-primary/5"
                         : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50/60"
                     }`}
                   >
                     <span
                       className={`grid size-11 shrink-0 place-items-center rounded-xl transition-colors duration-200 ${
-                        selected ? "bg-[#3146b8] text-white" : "bg-slate-100 text-slate-500"
+                        selected ? "bg-primary text-primary-foreground" : "bg-slate-100 text-slate-500"
                       }`}
                     >
                       <Icon className="size-5" />
@@ -79,7 +79,7 @@ export default function Home() {
                     </span>
                     <span
                       className={`size-4 shrink-0 rounded-full border-2 transition-colors duration-200 ${
-                        selected ? "border-[5px] border-[#3146b8]" : "border-slate-300 group-hover:border-slate-400"
+                        selected ? "border-[5px] border-primary" : "border-slate-300 group-hover:border-slate-400"
                       }`}
                     />
                   </button>
@@ -90,7 +90,7 @@ export default function Home() {
             <Button
               onClick={() => void startPractice()}
               size="lg"
-              className="mt-6 h-13 w-full rounded-xl bg-[#3146b8] text-base font-semibold shadow-[0_8px_20px_rgba(49,70,184,.16)] transition-colors duration-200 hover:bg-[#263996]"
+              className="mt-6 h-13 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] transition-colors duration-200 hover:bg-primary/90"
             >
               {activeMode.startLabel}
               <ArrowRight className="size-4.5" />
