@@ -75,7 +75,7 @@ export default function Home() {
                     <span className="min-w-0 flex-1">
                       <span className="block text-[17px] font-semibold tracking-[-0.015em] text-slate-950">{mode.name}</span>
                       <span className="mt-1 block text-[15px] leading-6 text-slate-600">{mode.description}</span>
-                      <span className="mt-1 block text-[13px] leading-5 text-slate-300">{mode.flowLabel}</span>
+                      <span className="mt-1 block text-[13px] leading-5 text-primary/50">{mode.flowLabel}</span>
                     </span>
                     <span
                       className={`size-4 shrink-0 rounded-full border-2 transition-colors duration-200 ${
