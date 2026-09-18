@@ -87,7 +87,8 @@ const DIFFICULTY_COPY: Record<QuestionDifficulty, Record<Language, { label: stri
 
 const UI = {
   zh: {
-    brandSubtitle: "即言",
+    brandTitle: "EclipSay",
+    brandSubtitle: "",
     selectMode: "选择训练模式",
     feedbackLanguageLabel: "点评语言",
     practice: {
@@ -184,7 +185,8 @@ const UI = {
     },
   },
   en: {
-    brandSubtitle: "Speech practice",
+    brandTitle: "即言",
+    brandSubtitle: "",
     selectMode: "Choose a training mode",
     feedbackLanguageLabel: "Feedback language",
     practice: {

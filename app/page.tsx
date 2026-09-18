@@ -31,8 +31,7 @@ export default function Home() {
           <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
             <span className="grid size-9 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">E</span>
             <span className="flex items-baseline gap-2">
-              <span className="text-lg font-semibold tracking-[-0.035em] text-slate-950">EclipSay</span>
-              <span className="text-sm font-medium tracking-[0.06em] text-slate-400">{t.brandSubtitle}</span>
+              <span className="text-lg font-semibold tracking-[-0.035em] text-slate-950">{t.brandTitle}</span>
             </span>
           </a>
           <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5 text-xs font-medium">

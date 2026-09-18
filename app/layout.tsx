@@ -3,7 +3,7 @@ import "./globals.css";
 import { LanguageProvider } from "@/components/language-provider";
 
 export const metadata: Metadata = {
-  title: "EclipSay · 即言",
+  title: "EclipSay",
   description: "用 5 分钟训练即兴表达、概念解释和面试能力。",
   other: { "codex-preview": "development" },
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
