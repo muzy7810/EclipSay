@@ -1,19 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, AudioLines, BookOpenText, ShieldQuestion, Star } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowRight, AudioLines, BookOpenText, ShieldQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DIFFICULTIES, MODES, createSession, type PracticeMode, type QuestionDifficulty } from "@/lib/practice-session";
+import { MODES, createSession, requestGeneratedQuestion, type PracticeMode } from "@/lib/practice-session";
 
 const modeIcons = { impromptu: AudioLines, concept: BookOpenText, defense: ShieldQuestion };
 
 export default function Home() {
   const [selectedMode, setSelectedMode] = useState<PracticeMode>("impromptu");
-  const [difficulty, setDifficulty] = useState<QuestionDifficulty>("普通");
+  const startPendingRef = useRef(false);
   const activeMode = MODES.find((mode) => mode.id === selectedMode) ?? MODES[0];
 
-  function startPractice() {
-    window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, difficulty)));
+  async function startPractice() {
+    if (startPendingRef.current) return;
+    startPendingRef.current = true;
+    const generated = await requestGeneratedQuestion(selectedMode).catch(() => undefined);
+    window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, generated)));
     window.location.href = "/practice";
   }
 
@@ -32,7 +35,6 @@ export default function Home() {
 
         <section className="grid flex-1 items-center gap-12 py-12 lg:grid-cols-[0.78fr_1.22fr] lg:gap-16 lg:py-8">
           <div className="max-w-md">
-            <p className="mb-5 text-[15px] font-medium tracking-[0.02em] text-[#3146b8]">5 分钟表达训练</p>
             <h1 className="text-balance text-[clamp(2.25rem,4.2vw,2.625rem)] font-semibold leading-[1.14] tracking-[-0.045em] text-slate-950">
               今天想训练哪种
               <span className="block text-[#3146b8]">表达能力？</span>
@@ -42,7 +44,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,.07)] sm:p-6">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,.056)] sm:p-6">
             <div className="mb-5 px-1">
               <p className="text-base font-semibold text-slate-950">选择训练模式</p>
             </div>
@@ -57,7 +59,7 @@ export default function Home() {
                     type="button"
                     onClick={() => setSelectedMode(mode.id)}
                     aria-pressed={selected}
-                    className={`group flex min-h-28 items-center gap-4 rounded-2xl border p-4 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3146b8]/30 sm:p-5 ${
+                    className={`group flex min-h-24 items-center gap-4 rounded-2xl border p-3.5 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3146b8]/30 sm:px-5 sm:py-4 ${
                       selected
                         ? "border-[#4b5fc5] bg-[#f4f6ff]"
                         : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50/60"
@@ -73,7 +75,7 @@ export default function Home() {
                     <span className="min-w-0 flex-1">
                       <span className="block text-[17px] font-semibold tracking-[-0.015em] text-slate-950">{mode.name}</span>
                       <span className="mt-1 block text-[15px] leading-6 text-slate-600">{mode.description}</span>
-                      <span className="mt-1.5 block text-sm leading-5 text-slate-400">{mode.flowLabel}</span>
+                      <span className="mt-1 block text-[13px] leading-5 text-slate-300">{mode.flowLabel}</span>
                     </span>
                     <span
                       className={`size-4 shrink-0 rounded-full border-2 transition-colors duration-200 ${
@@ -85,37 +87,8 @@ export default function Home() {
               })}
             </div>
 
-            <div className="mt-6 px-1">
-              <p className="text-[15px] font-semibold text-slate-950">选择难度</p>
-              <div className="mt-3 grid grid-cols-3 gap-2.5">
-                {DIFFICULTIES.map((item) => {
-                  const selected = item.id === difficulty;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setDifficulty(item.id)}
-                      aria-pressed={selected}
-                      className={`rounded-xl border px-3 py-2.5 text-center transition-[border-color,background-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3146b8]/30 ${
-                        selected
-                          ? "border-[#4b5fc5] bg-[#f4f6ff] text-[#3146b8]"
-                          : "border-slate-200 bg-white text-slate-500 hover:border-slate-400"
-                      }`}
-                    >
-                      <span className="block text-[15px] font-semibold">{item.id}</span>
-                      <span className="mt-1 flex justify-center gap-0.5" aria-label={`${item.stars} 星难度`}>
-                        {Array.from({ length: 3 }, (_, index) => (
-                          <Star key={index} className={`size-3.5 ${index < item.stars ? "fill-current" : "text-slate-200"}`} />
-                        ))}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <Button
-              onClick={startPractice}
+              onClick={() => void startPractice()}
               size="lg"
               className="mt-6 h-13 w-full rounded-xl bg-[#3146b8] text-base font-semibold shadow-[0_8px_20px_rgba(49,70,184,.16)] transition-colors duration-200 hover:bg-[#263996]"
             >

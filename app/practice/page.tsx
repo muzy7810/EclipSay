@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, Star, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
-import { createFollowUp, getDifficultyMeta, getModeConfig, loadSession, replaceMainQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
@@ -80,7 +80,6 @@ export default function PracticePage() {
   const openingLabel = session?.mode === "concept" ? "本轮关键词" : session?.mode === "defense" ? "场景问题" : "主问题";
   const roundLabel = session?.round === 0 ? openingLabel : `追问 ${session?.round}`;
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .7 : .25)) / totalRounds) * 100;
-  const difficultyMeta = getDifficultyMeta(session?.difficulty ?? "普通");
 
   async function stopRecording() {
     setStage("transcribing");
@@ -107,9 +106,10 @@ export default function PracticePage() {
     await beginRecording();
   }
 
-  function changeMainQuestion() {
+  async function changeMainQuestion() {
     if (!session || session.round !== 0) return;
-    const next = replaceMainQuestion(session);
+    const generated = await requestGeneratedQuestion(session.mode).catch(() => undefined);
+    const next = replaceMainQuestion(session, generated);
     saveSession(next);
     setSession(next);
     setSeconds(modeConfig.preparationSeconds);
@@ -194,9 +194,9 @@ export default function PracticePage() {
         <section className="flex flex-1 items-center justify-center py-10">
           <div className="w-full max-w-3xl text-center">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">
-              {session.round === 0 ? <BrainCircuit className="size-4" /> : <WandSparkles className="size-4" />}{currentTurn?.source === "ai" ? "AI 动态追问" : roundLabel}
+              {session.round === 0 ? <BrainCircuit className="size-4" /> : <WandSparkles className="size-4" />}{session.round > 0 && currentTurn?.source === "ai" ? "AI 动态追问" : roundLabel}
             </div>
-            {session.round === 0 && <div className="mb-4 flex items-center justify-center gap-2 text-xs font-semibold text-slate-400"><span>{session.difficulty}</span><span className="flex gap-0.5" aria-label={`${difficultyMeta.stars} 星难度`}>{Array.from({ length: 3 }, (_, index) => <Star key={index} className={`size-3.5 ${index < difficultyMeta.stars ? "fill-current text-amber-400" : "text-slate-200"}`} />)}</span></div>}
+            {session.round === 0 && <div className="mb-4 text-xs font-medium text-slate-400">{session.difficulty}难度</div>}
             {session.round === 0 && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-blue-100 bg-blue-50/70 px-5 py-3 text-sm leading-6 text-blue-800">{currentTurn.context}</div>}
             <h1 className="mx-auto max-w-3xl text-balance text-[clamp(2rem,5vw,4rem)] font-semibold leading-[1.12] tracking-[-0.05em] text-slate-950">{currentQuestion}</h1>
 
@@ -211,7 +211,7 @@ export default function PracticePage() {
               <p className="mt-7 text-sm text-slate-500">{session.round === 0 ? modeConfig.preparationHint : session.mode === "defense" ? "保持简洁，直接回应这一轮质疑" : "围绕刚才的回答继续展开"}</p>
               <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : session.round === 0 ? modeConfig.answerLabel : "回答追问"}</Button>
-                {session.round === 0 && <Button onClick={changeMainQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-500 hover:text-slate-950"><Shuffle />{session.mode === "concept" ? "换一个概念" : session.mode === "defense" ? "换一个场景" : "换一道题"}</Button>}
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-500 hover:text-slate-950"><Shuffle />{session.mode === "concept" ? "换一个概念" : session.mode === "defense" ? "换一个场景" : "换一道题"}</Button>}
               </div>
               {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}

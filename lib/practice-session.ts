@@ -108,6 +108,14 @@ export interface PracticeQuestion {
   context?: string;
 }
 
+export interface GeneratedQuestion {
+  mode: PracticeMode;
+  difficulty: QuestionDifficulty;
+  question: string;
+  context?: string;
+  topic?: string;
+}
+
 export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
   impromptu: [
     { id: "i01", text: "一个爱好一定要有实际用处吗？", topic: "个人成长", difficulty: "简单" },
@@ -211,27 +219,53 @@ export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficu
   return selected;
 }
 
-export function createSession(mode: PracticeMode, difficulty: QuestionDifficulty = "普通"): PracticeSession {
-  const modeInfo = getModeConfig(mode);
+export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDifficulty {
+  if (randomValue < 0.3) return "简单";
+  if (randomValue < 0.7) return "普通";
+  return "困难";
+}
+
+export async function requestGeneratedQuestion(mode: PracticeMode): Promise<GeneratedQuestion> {
+  const response = await fetch("/api/question", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
+  const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
+  if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty) {
+    throw new Error(payload.error || "题目生成失败，请重试。");
+  }
+  return payload as GeneratedQuestion;
+}
+
+function fallbackGeneratedQuestion(mode: PracticeMode): GeneratedQuestion {
+  const difficulty = chooseRandomDifficulty();
   const question = drawMainQuestion(mode, difficulty);
+  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic };
+}
+
+export function createSession(mode: PracticeMode, generated?: GeneratedQuestion): PracticeSession {
+  const modeInfo = getModeConfig(mode);
+  const selected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode);
   return {
     id: crypto.randomUUID(),
     mode,
     modeName: modeInfo.name,
-    difficulty,
+    difficulty: selected.difficulty,
     stage: "preparing",
     round: 0,
     followUpCount: modeInfo.followUpCount,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty, source: "bank" }],
+    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: generated ? "ai" : "bank" }],
     startedAt: new Date().toISOString(),
   };
 }
 
-export function replaceMainQuestion(session: PracticeSession): PracticeSession {
-  const question = drawMainQuestion(session.mode, session.difficulty);
+export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
+  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode);
   return {
     ...session,
-    turns: [{ question: question.text, questionId: question.id, topic: question.topic, context: question.context, difficulty: question.difficulty, source: "bank" }],
+    difficulty: selected.difficulty,
+    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: generated ? "ai" : "bank" }],
   };
 }
 

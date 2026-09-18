@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, MessageSquareQuote, RotateCcw, Sparkles, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { createSession, getModeConfig, loadSession, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { createSession, getModeConfig, loadSession, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 import { validateScoringResult, type ScoringResult } from "@/lib/scoring/schema";
 
 type ScoreState = "loading" | "ready" | "error";
@@ -73,9 +73,10 @@ export default function FeedbackPage() {
     void generateScore(current);
   }, [generateScore]);
 
-  function restart() {
+  async function restart() {
     if (!session) return;
-    saveSession(createSession(session.mode, session.difficulty));
+    const generated = await requestGeneratedQuestion(session.mode).catch(() => undefined);
+    saveSession(createSession(session.mode, generated));
     window.location.href = "/practice";
   }
 
@@ -148,7 +149,7 @@ export default function FeedbackPage() {
 
             <section className="flex flex-col gap-5 rounded-[2rem] border border-blue-100 bg-blue-50/80 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
               <div><p className="text-xs font-semibold uppercase tracking-[.12em] text-blue-600">下一步训练</p><p className="mt-2 text-base font-semibold leading-7 text-slate-950">{result.nextStep}</p></div>
-              <Button onClick={restart} size="lg" className="h-12 shrink-0 rounded-xl bg-[#1428e6] px-6 hover:bg-[#1021bf]"><RotateCcw />再来一题</Button>
+              <Button onClick={() => void restart()} size="lg" className="h-12 shrink-0 rounded-xl bg-[#1428e6] px-6 hover:bg-[#1021bf]"><RotateCcw />再来一题</Button>
             </section>
           </div>
         </section>
