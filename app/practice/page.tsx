@@ -116,7 +116,10 @@ export default function PracticePage() {
 
   async function changeMainQuestion() {
     if (!session || session.round !== 0) return;
-    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch(() => undefined);
+    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch((error) => {
+      if (process.env.NODE_ENV === "development") console.error("question_regeneration_fallback", error);
+      return undefined;
+    });
     const next = replaceMainQuestion(session, generated);
     saveSession(next);
     setSession(next);

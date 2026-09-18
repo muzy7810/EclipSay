@@ -1,11 +1,9 @@
 import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
-import type { Language } from "@/lib/i18n";
 import { scoreConversation, ScoringServiceError, type ScoringInput } from "@/lib/scoring/scoring-service";
 
 type ScoringRequest = {
   mode?: PracticeMode;
   difficulty?: QuestionDifficulty;
-  feedbackLanguage?: Language;
   turns?: Array<{ question?: string; answer?: string }>;
 };
 
@@ -24,7 +22,7 @@ function parseRequest(body: ScoringRequest): ScoringInput | null {
   if (turns.some((turn) => !turn.question || !turn.answer || turn.question.length > 1000 || turn.answer.length > 6000)) {
     return null;
   }
-  return { mode: body.mode, difficulty: body.difficulty, feedbackLanguage: body.feedbackLanguage === "en" ? "en" : "zh", turns };
+  return { mode: body.mode, difficulty: body.difficulty, feedbackLanguage: "zh", turns };
 }
 
 export async function POST(request: Request) {

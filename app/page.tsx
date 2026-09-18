@@ -19,8 +19,11 @@ export default function Home() {
   async function startPractice() {
     if (startPendingRef.current) return;
     startPendingRef.current = true;
-    const generated = await requestGeneratedQuestion(selectedMode, language).catch(() => undefined);
-    window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, generated)));
+    const generated = await requestGeneratedQuestion(selectedMode, language).catch((error) => {
+      if (process.env.NODE_ENV === "development") console.error("question_generation_fallback", error);
+      return undefined;
+    });
+    window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, generated, language)));
     window.location.href = "/practice";
   }
 

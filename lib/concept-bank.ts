@@ -1,4 +1,5 @@
 import type { PracticeQuestion, QuestionDifficulty } from "./practice-session";
+import type { Language } from "./i18n";
 
 const zhEasy = [
   "拖延症", "从众效应", "刻板印象", "供需关系", "通货膨胀", "品牌效应", "情绪价值", "信息差", "注意力经济", "成长型思维",
@@ -56,3 +57,18 @@ export const CONCEPT_BANK_EN: PracticeQuestion[] = [
   ...build(enNormal, "普通", "cen"),
   ...build(enHard, "困难", "cen"),
 ];
+
+export function selectConcept(
+  language: Language,
+  difficulty: QuestionDifficulty,
+  excludedConcepts: string[] = [],
+  randomValue = Math.random(),
+): PracticeQuestion {
+  const bank = language === "en" ? CONCEPT_BANK_EN : CONCEPT_BANK_ZH;
+  const pool = bank.filter((question) => question.difficulty === difficulty);
+  const excluded = new Set(excludedConcepts.map((value) => value.trim().toLocaleLowerCase()));
+  const available = pool.filter((question) => !excluded.has(question.text.trim().toLocaleLowerCase()));
+  const candidates = available.length ? available : pool;
+  const index = Math.min(Math.floor(randomValue * candidates.length), candidates.length - 1);
+  return candidates[Math.max(index, 0)];
+}

@@ -40,7 +40,6 @@ export default function FeedbackPage() {
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
-          feedbackLanguage: "zh",
           turns: current.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
         }),
       });

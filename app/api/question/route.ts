@@ -2,8 +2,9 @@ import { env } from "cloudflare:workers";
 import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
+import { selectConcept } from "@/lib/concept-bank";
 
-type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty };
+type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
 type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string; type?: string } };
 
@@ -63,6 +64,29 @@ export async function POST(request: Request) {
 
   const language: Language = body.language === "en" ? "en" : "zh";
   const difficulty = body.difficulty && (body.difficulty === "简单" || body.difficulty === "普通" || body.difficulty === "困难") ? body.difficulty : chooseDifficulty();
+  if (body.mode === "concept") {
+    const excludedConcepts = Array.isArray(body.excludeConcepts)
+      ? body.excludeConcepts.filter((value): value is string => typeof value === "string").slice(-36)
+      : [];
+    const selected = selectConcept(language, difficulty, excludedConcepts);
+    console.info("concept_generation", {
+      requestedLanguage: language,
+      requestedDifficulty: difficulty,
+      generatedConcept: selected.text,
+      generationSource: "local-pool",
+      fallbackReason: null,
+      excludedCount: excludedConcepts.length,
+    });
+    return Response.json({
+      mode: body.mode,
+      language,
+      difficulty,
+      question: selected.text,
+      topic: selected.topic,
+      generationSource: "local-pool",
+      fallbackReason: null,
+    });
+  }
   const difficultyPrompt = body.mode === "defense" ? INTERVIEW_DIFFICULTY_PROMPTS[difficulty] : DIFFICULTY_PROMPTS[difficulty];
   const apiKey = env.DEEPSEEK_API_KEY;
   if (!apiKey) return Response.json({ error: "AI 题目生成服务尚未连接。" }, { status: 503 });
@@ -121,6 +145,8 @@ export async function POST(request: Request) {
       question,
       context: parsed?.context?.trim() || undefined,
       topic: parsed?.topic?.trim() || undefined,
+      generationSource: "ai",
+      fallbackReason: null,
     });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {

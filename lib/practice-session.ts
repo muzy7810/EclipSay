@@ -1,5 +1,5 @@
 import type { Language } from "./i18n";
-import { CONCEPT_BANK_EN, CONCEPT_BANK_ZH } from "./concept-bank";
+import { selectConcept } from "./concept-bank";
 export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
@@ -118,6 +118,8 @@ export interface GeneratedQuestion {
   language?: Language;
   context?: string;
   topic?: string;
+  generationSource?: "ai" | "local-pool" | "fallback";
+  fallbackReason?: string;
 }
 
 export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
@@ -216,7 +218,8 @@ const ENGLISH_QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
   ],
 };
 
-const RECENT_QUESTIONS_KEY = "speakup-recent-questions-v2";
+const RECENT_QUESTIONS_KEY = "speakup-recent-questions-v3";
+type RecentQuestionHistory = Record<string, string[]>;
 
 export function getModeConfig(mode: PracticeMode): ModeConfig {
   return MODES.find((item) => item.id === mode) ?? MODES[0];
@@ -226,30 +229,54 @@ export function getDifficultyMeta(difficulty: QuestionDifficulty) {
   return DIFFICULTIES.find((item) => item.id === difficulty) ?? DIFFICULTIES[1];
 }
 
-function readRecentQuestions(): Partial<Record<PracticeMode, string[]>> {
+function recentQuestionKey(mode: PracticeMode, language: Language, difficulty: QuestionDifficulty) {
+  return mode === "concept" ? `${mode}:${language}:${difficulty}` : mode;
+}
+
+function readRecentQuestions(): RecentQuestionHistory {
   if (typeof window === "undefined") return {};
   try {
-    return JSON.parse(window.localStorage.getItem(RECENT_QUESTIONS_KEY) ?? "{}") as Partial<Record<PracticeMode, string[]>>;
+    return JSON.parse(window.localStorage.getItem(RECENT_QUESTIONS_KEY) ?? "{}") as RecentQuestionHistory;
   } catch {
     return {};
   }
 }
 
-export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty, language: Language = "zh"): PracticeQuestion {
-  const bank = mode === "concept"
-    ? language === "en" ? CONCEPT_BANK_EN : CONCEPT_BANK_ZH
-    : language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
-  const pool = bank.filter((question) => question.difficulty === difficulty);
+function recentConcepts(language: Language, difficulty?: QuestionDifficulty) {
   const history = readRecentQuestions();
-  const recent = history[mode] ?? [];
+  if (difficulty) return history[recentQuestionKey("concept", language, difficulty)] ?? [];
+  const prefix = `concept:${language}:`;
+  return Object.entries(history)
+    .filter(([key]) => key.startsWith(prefix))
+    .flatMap(([, values]) => values);
+}
+
+function rememberRecentQuestion(mode: PracticeMode, language: Language, difficulty: QuestionDifficulty, value: string) {
+  if (typeof window === "undefined") return;
+  const history = readRecentQuestions();
+  const key = recentQuestionKey(mode, language, difficulty);
+  const normalized = value.trim().toLocaleLowerCase();
+  const recent = (history[key] ?? []).filter((item) => item.trim().toLocaleLowerCase() !== normalized);
+  history[key] = [...recent, value].slice(mode === "concept" ? -12 : -5);
+  window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history));
+}
+
+export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty, language: Language = "zh"): PracticeQuestion {
+  const history = readRecentQuestions();
+  const key = recentQuestionKey(mode, language, difficulty);
+  const recent = history[key] ?? [];
+  if (mode === "concept") {
+    const selected = selectConcept(language, difficulty, recent);
+    rememberRecentQuestion(mode, language, difficulty, selected.text);
+    return selected;
+  }
+
+  const bank = language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
+  const pool = bank.filter((question) => question.difficulty === difficulty);
   const available = pool.filter((question) => !recent.includes(question.id));
   const candidates = available.length ? available : pool;
   const selected = candidates[Math.floor(Math.random() * candidates.length)];
-
-  if (typeof window !== "undefined") {
-    history[mode] = [...recent, selected.id].slice(-5);
-    window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history));
-  }
+  rememberRecentQuestion(mode, language, difficulty, selected.id);
   return selected;
 }
 
@@ -260,36 +287,56 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
 }
 
 export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
+  const recent = mode === "concept"
+    ? recentConcepts(language, difficulty)
+    : difficulty ? readRecentQuestions()[recentQuestionKey(mode, language, difficulty)] ?? [] : [];
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode, language, difficulty }),
+    body: JSON.stringify({ mode, language, difficulty, excludeConcepts: mode === "concept" ? recent : undefined }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
   if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== language)) {
     throw new Error(payload.error || "题目生成失败，请重试。");
   }
-  return payload as GeneratedQuestion;
+  const generated = payload as GeneratedQuestion;
+  if (mode === "concept") rememberRecentQuestion(mode, language, generated.difficulty, generated.question);
+  if (process.env.NODE_ENV === "development") {
+    console.info("concept_generation_result", {
+      requestedLanguage: language,
+      requestedDifficulty: difficulty ?? "random",
+      generatedConcept: generated.question,
+      generationSource: generated.generationSource ?? "ai",
+      fallbackReason: generated.fallbackReason ?? null,
+    });
+  }
+  return generated;
 }
 
 function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty: QuestionDifficulty = chooseRandomDifficulty()): GeneratedQuestion {
   const question = drawMainQuestion(mode, difficulty, language);
-  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic, language };
+  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic, language, generationSource: "fallback" };
+}
+
+function turnSource(generated: GeneratedQuestion | undefined): Turn["source"] {
+  if (!generated) return "fallback";
+  return generated.generationSource === "local-pool" ? "bank" : "ai";
 }
 
 export function createSession(mode: PracticeMode, generated?: GeneratedQuestion, language: Language = "zh"): PracticeSession {
   const modeInfo = getModeConfig(mode);
   const selected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode, language);
+  const sessionLanguage = selected.language ?? language;
   return {
     id: crypto.randomUUID(),
     mode,
     modeName: modeInfo.name,
-    language,
+    language: sessionLanguage,
     difficulty: selected.difficulty,
     stage: "preparing",
     round: 0,
     followUpCount: modeInfo.followUpCount,
-    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: generated ? "ai" : "bank" }],
+    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: turnSource(generated) }],
     startedAt: new Date().toISOString(),
   };
 }
@@ -300,7 +347,7 @@ export function replaceMainQuestion(session: PracticeSession, generated?: Genera
     ...session,
     language: session.language ?? "zh",
     difficulty: selected.difficulty,
-    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: generated ? "ai" : "bank" }],
+    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: turnSource(generated) }],
   };
 }
 

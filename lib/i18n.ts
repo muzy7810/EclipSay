@@ -90,7 +90,6 @@ const UI = {
     brandTitle: "即言",
     brandSubtitle: "",
     selectMode: "选择训练模式",
-    feedbackLanguageLabel: "点评语言",
     practice: {
       loading: "正在准备练习…",
       exit: "退出练习",
@@ -189,7 +188,6 @@ const UI = {
     brandTitle: "EclipSay",
     brandSubtitle: "",
     selectMode: "Choose a training mode",
-    feedbackLanguageLabel: "Feedback language",
     practice: {
       loading: "Preparing your session…",
       exit: "Exit",
