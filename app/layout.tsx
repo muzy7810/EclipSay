@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SpeakUp · AI 即兴表达训练器",
-  description: "用几分钟训练快速思考、即兴表达和应对追问能力。",
+  title: "EclipSay · 即言",
+  description: "用 5 分钟训练即兴表达、概念解释和答辩能力。",
   other: { "codex-preview": "development" },
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };

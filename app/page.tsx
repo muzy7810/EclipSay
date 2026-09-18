@@ -1,91 +1,120 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, AudioLines, BookOpenText, ShieldQuestion, Sparkles, Star } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { DIFFICULTIES, MODES, createSession, type PracticeMode, type QuestionDifficulty } from "@/lib/practice-session";
 
-const modeIcons = { impromptu: AudioLines, concept: BookOpenText, defense: ShieldQuestion };
+const modeCopy: Record<PracticeMode, { description: string; flow: string }> = {
+  impromptu: {
+    description: "面对随机问题，快速组织观点并应对追问。",
+    flow: "随机问题 · 即时表达 · 2 次追问",
+  },
+  concept: {
+    description: "理解一个陌生概念，并尝试把它讲清楚。",
+    flow: "理解概念 · 清晰解释 · 知识追问",
+  },
+  defense: {
+    description: "在连续追问中解释、论证并守住自己的观点。",
+    flow: "真实场景 · 连续作答 · 深度追问",
+  },
+};
 
 export default function Home() {
+  const router = useRouter();
   const [selectedMode, setSelectedMode] = useState<PracticeMode>("impromptu");
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>("普通");
-  const activeMode = MODES.find((mode) => mode.id === selectedMode) ?? MODES[0];
 
   function startPractice() {
     window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(selectedMode, difficulty)));
-    window.location.href = "/practice";
+    router.push("/practice");
   }
 
   return (
-    <main className="min-h-screen overflow-hidden px-5 pb-10 pt-5 sm:px-8 sm:pt-7">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-6xl flex-col">
-        <header className="flex items-center justify-between">
-          <a href="/" className="flex items-center gap-3" aria-label="SpeakUp 首页">
-            <span className="grid size-10 place-items-center rounded-2xl bg-[#1428e6] text-white shadow-[0_8px_24px_rgba(20,40,230,.24)]"><Sparkles className="size-5" /></span>
-            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">SpeakUp</span>
-          </a>
-          <span className="rounded-full border border-slate-200 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-500 shadow-sm">MVP V0.1</span>
+    <main className="min-h-screen px-5 pb-12 sm:px-8 sm:pb-16">
+      <div className="mx-auto max-w-[1024px]">
+        <header className="flex h-20 items-center border-b border-neutral-200/90 sm:h-24">
+          <Link href="/" className="inline-flex items-baseline gap-2.5" aria-label="EclipSay 即言首页">
+            <span className="text-[19px] font-semibold tracking-[-0.045em] text-neutral-950">EclipSay</span>
+            <span className="text-sm font-medium tracking-[0.08em] text-neutral-400">即言</span>
+          </Link>
         </header>
 
-        <section className="grid flex-1 items-center gap-12 py-14 lg:grid-cols-[.85fr_1.15fr] lg:py-8">
-          <div className="max-w-xl">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700">
-              <span className="size-1.5 rounded-full bg-blue-600" />约 5 分钟完成一次训练
-            </div>
-            <h1 className="text-balance text-[clamp(2.7rem,7vw,5.6rem)] font-semibold leading-[.97] tracking-[-0.065em] text-slate-950">
-              今天想训练哪种<span className="block text-[#1428e6]">表达能力？</span>
-            </h1>
-            <p className="mt-7 max-w-md text-lg leading-8 text-slate-600">练即兴组织、概念讲解，或在连续质疑中守住自己的逻辑。</p>
-          </div>
+        <section className="pb-16 pt-16 text-center sm:pb-20 sm:pt-24">
+          <h1 className="text-balance text-[clamp(2.5rem,6vw,3.25rem)] font-semibold leading-[1.12] tracking-[-0.055em] text-neutral-950">
+            今天想训练哪种表达能力？
+          </h1>
+          <p className="mt-5 text-[17px] leading-7 text-neutral-500 sm:text-lg">
+            选择一种模式，开始一次 5 分钟表达训练。
+          </p>
+        </section>
 
-          <div className="relative">
-            <div className="absolute -left-10 -top-10 size-44 rounded-full bg-blue-200/40 blur-3xl" />
-            <div className="relative rounded-[2rem] border border-white/80 bg-white/85 p-4 shadow-[0_32px_90px_rgba(31,42,84,.13)] backdrop-blur sm:p-6">
-              <div className="mb-5 flex items-center justify-between px-1">
-                <div><p className="text-sm font-semibold text-slate-950">选择训练目标</p><p className="mt-1 text-sm text-slate-500">三种模式对应三种不同能力</p></div>
-                <span className="hidden text-xs font-medium text-slate-400 sm:block">01 / 03</span>
-              </div>
-              <div className="grid gap-3">
-                {MODES.map((mode) => {
-                  const Icon = modeIcons[mode.id];
-                  const selected = mode.id === selectedMode;
-                  return (
-                    <button key={mode.id} type="button" onClick={() => setSelectedMode(mode.id)} aria-pressed={selected}
-                      className={`group flex min-h-28 items-center gap-4 rounded-2xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 sm:p-5 ${selected ? "border-blue-500 bg-blue-50/80 shadow-[0_12px_30px_rgba(20,40,230,.10)]" : "border-slate-200 bg-white hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg"}`}>
-                      <span className={`grid size-12 shrink-0 place-items-center rounded-2xl ${selected ? "bg-[#1428e6] text-white" : "bg-slate-100 text-slate-600"}`}><Icon className="size-5" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 font-semibold text-slate-950">{mode.name}{mode.recommended && <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">推荐</span>}</span>
-                        <span className="mt-1 block text-sm leading-6 text-slate-500">{mode.description}</span>
-                        <span className="mt-1.5 block text-xs font-medium text-slate-400">{mode.flowLabel}</span>
-                      </span>
-                      <span className={`size-4 rounded-full border-2 ${selected ? "border-[5px] border-blue-600" : "border-slate-300"}`} />
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-5 px-1">
-                <p className="text-sm font-semibold text-slate-950">选择难度</p>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  {DIFFICULTIES.map((item) => {
-                    const selected = item.id === difficulty;
-                    return <button key={item.id} type="button" onClick={() => setDifficulty(item.id)} aria-pressed={selected} className={`rounded-xl border px-2 py-3 text-center transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 ${selected ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"}`}>
-                      <span className="block text-sm font-semibold">{item.id}</span>
-                      <span className="mt-1 flex justify-center gap-0.5" aria-label={`${item.stars} 星难度`}>{Array.from({ length: 3 }, (_, index) => <Star key={index} className={`size-3.5 ${index < item.stars ? "fill-current" : "text-slate-200"}`} />)}</span>
-                    </button>;
-                  })}
-                </div>
-              </div>
-              <Button onClick={startPractice} size="lg" className="mt-5 h-14 w-full rounded-2xl bg-[#1428e6] text-base font-semibold shadow-[0_14px_30px_rgba(20,40,230,.22)] hover:bg-[#1021bf]">
-                {activeMode.startLabel}<ArrowRight className="size-5" />
-              </Button>
-            </div>
+        <section aria-labelledby="mode-title">
+          <h2 id="mode-title" className="mb-5 text-[15px] font-medium text-neutral-500">
+            训练模式
+          </h2>
+          <div className="grid gap-3 md:grid-cols-3 md:gap-4">
+            {MODES.map((mode) => {
+              const selected = mode.id === selectedMode;
+              const copy = modeCopy[mode.id];
+
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setSelectedMode(mode.id)}
+                  aria-pressed={selected}
+                  className={`flex min-h-48 flex-col rounded-xl border p-6 text-left transition-[border-color,background-color,transform] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#f7f7f5] md:min-h-56 ${
+                    selected
+                      ? "border-neutral-900 bg-neutral-100/80"
+                      : "border-neutral-300 bg-transparent hover:-translate-y-0.5 hover:border-neutral-500"
+                  }`}
+                >
+                  <span className="text-xl font-semibold tracking-[-0.025em] text-neutral-950">{mode.name}</span>
+                  <span className="mt-3 block text-base leading-7 text-neutral-600">{copy.description}</span>
+                  <span className="mt-auto pt-8 text-sm leading-6 text-neutral-400">{copy.flow}</span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-5 text-xs text-slate-400">
-          <span>中文 · Desktop Web</span><span>三种训练模式 · 一至三星难度 · AI 动态追问</span>
-        </footer>
+        <section
+          className="mt-14 border-t border-neutral-200/90 pt-10 sm:mt-16 sm:flex sm:items-end sm:justify-between sm:gap-12"
+          aria-labelledby="difficulty-title"
+        >
+          <div>
+            <h2 id="difficulty-title" className="text-[15px] font-medium text-neutral-500">
+              难度
+            </h2>
+            <div className="mt-4 inline-flex rounded-lg bg-neutral-200/70 p-1" role="group" aria-label="选择训练难度">
+              {DIFFICULTIES.map((item) => {
+                const selected = item.id === difficulty;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDifficulty(item.id)}
+                    aria-pressed={selected}
+                    className={`min-w-[5.5rem] rounded-md px-5 py-2.5 text-[15px] font-medium transition-[color,background-color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950 ${
+                      selected ? "bg-white text-neutral-950" : "text-neutral-500 hover:text-neutral-800"
+                    }`}
+                  >
+                    {item.id}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={startPractice}
+            className="mt-9 inline-flex h-13 items-center justify-center rounded-lg bg-neutral-950 px-9 text-base font-medium text-white transition-colors duration-200 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-950 focus-visible:ring-offset-2 focus-visible:ring-offset-[#f7f7f5] sm:mt-0"
+          >
+            开始练习
+          </button>
+        </section>
       </div>
     </main>
   );

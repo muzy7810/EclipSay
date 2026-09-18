@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, MessageSquareQuote, RotateCcw, Sparkles, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createSession, getModeConfig, loadSession, saveSession, type PracticeSession } from "@/lib/practice-session";
@@ -108,10 +109,10 @@ export default function FeedbackPage() {
     <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
       <div className="mx-auto max-w-6xl">
         <header className="flex items-center justify-between">
-          <a href="/" className="flex items-center gap-3" aria-label="SpeakUp 首页">
+          <Link href="/" className="flex items-center gap-3" aria-label="EclipSay 即言首页">
             <span className="grid size-10 place-items-center rounded-2xl bg-[#1428e6] text-white"><Sparkles className="size-5" /></span>
-            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">SpeakUp</span>
-          </a>
+            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">EclipSay · 即言</span>
+          </Link>
           <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">AI 评分完成</span>
         </header>
 
