@@ -1,21 +1,22 @@
 # EclipSay（即言）项目交接文档
 
-> 更新时间：2026-09-18  
-> 当前线上断点：以 `origin/main` 为准（反馈页重构与模拟面试改造按部署记录推进）
+> 更新时间：2026-09-18
+> 当前线上断点：以 `origin/main` 为准；本次交接 tag：`handoff-2026-09-18`
 > 线上地址：https://speakup-mvp.muzy7810.chatgpt.site/  
 > GitHub：https://github.com/muzy7810/speakup-mvp  
 > 本文基于当前仓库代码、Git 状态和实际构建结果整理，不代表尚未实现的历史设想。
 
 ## 0. 当前状态摘要
 
-- 当前工作分支为 `codex/interview-mode`，第三模式业务已从模拟答辩改为模拟面试，并完成题库、Prompt、评分维度和可见文案同步。
+- 当前工作分支为 `codex/interview-prompt-grounding`；`origin/main` 已发布最新版本。`github/main` 在交接 tag 中同步。
 - 当前生产构建可通过：`npm run build`（本机实际使用随 Codex 提供的 Node 运行 `scripts/run-framework.mjs build`）。
 - `tests/` 当前没有测试文件；现有验证主要依赖构建、辅助检查脚本和人工端到端测试。
 - 定向 ESLint（`app lib hooks components scripts`）当前有 4 个 error、7 个 warning，详见“已知问题”。直接执行 `npm run lint` 还会扫描 `.sites-runtime` 生成物并产生大量无关输出。
 - 本文已同步记录反馈页重构和模拟面试改造，后续 Agent 应以当前代码为准。
 - 根目录 `README.md` 已过时：仍使用 SpeakUp 名称，并错误声称浏览器本地转写、录音不上传、反馈页使用模拟数据。真实实现以本文件和代码为准。
 - 反馈页已重做信息架构，并把评分展示结构扩展为 `summaryTitle`、`summary` 及维度级 `diagnosis`/`evidence`；评分尺度、四维 25 分和总分 100 分体系未变。
-- 第三模式用户可见名称已统一为“模拟面试”，题库、主问题/追问 Prompt、评分 Prompt 和四维评分全部改为真实求职面试语境；内部 identifier 继续保留 `defense` 以兼容 session、API 和缓存。`n- 已引入 `trainingLanguage` 双语状态：首页切换中英文，训练链路传递 `language`；结果页不再提供点评语言切换，AI 反馈统一为中文，用户原话和题目保持原语言。
+- 第三模式用户可见名称已统一为“模拟面试”，题库、主问题/追问 Prompt、评分 Prompt 和四维评分全部改为真实求职面试语境；内部 identifier 继续保留 `defense` 以兼容 session、API 和缓存。
+- 概念解释模式的主问题改为纯术语，题库拆分到 `lib/concept-bank.ts`，中英文每个难度各 30 个候选；同一 session 换题保持当前难度，避免难度跳变。- 已引入 `trainingLanguage` 双语状态：首页切换中英文，训练链路传递 `language`；结果页不再提供点评语言切换，AI 反馈统一为中文，用户原话和题目保持原语言。
 
 ## 1. 产品概述
 
