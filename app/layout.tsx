@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "EclipSay · 即言",
-  description: "用 5 分钟训练即兴表达、概念解释和答辩能力。",
+  description: "用 5 分钟训练即兴表达、概念解释和面试能力。",
   other: { "codex-preview": "development" },
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };

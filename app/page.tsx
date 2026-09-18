@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowRight, AudioLines, BookOpenText, ShieldQuestion } from "lucide-react";
+import { ArrowRight, AudioLines, BookOpenText, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MODES, createSession, requestGeneratedQuestion, type PracticeMode } from "@/lib/practice-session";
 
-const modeIcons = { impromptu: AudioLines, concept: BookOpenText, defense: ShieldQuestion };
+const modeIcons = { impromptu: AudioLines, concept: BookOpenText, defense: Briefcase };
 
 export default function Home() {
   const [selectedMode, setSelectedMode] = useState<PracticeMode>("impromptu");

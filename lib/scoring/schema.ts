@@ -15,10 +15,10 @@ export const SCORING_DIMENSIONS: Record<PracticeMode, Array<{ key: string; name:
     { key: "stability", name: "理解稳定度" },
   ],
   defense: [
-    { key: "credibility", name: "事实可信度" },
-    { key: "defense", name: "逻辑防守能力" },
-    { key: "ownership", name: "个人贡献清晰度" },
-    { key: "pressure", name: "压力应对能力" },
+    { key: "answer_quality", name: "回答质量" },
+    { key: "structure_logic", name: "结构与逻辑" },
+    { key: "credibility_ownership", name: "可信度与个人贡献" },
+    { key: "followup_response", name: "追问应对" },
   ],
 };
 

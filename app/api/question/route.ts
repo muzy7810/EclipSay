@@ -8,13 +8,19 @@ type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string;
 const MODE_PROMPTS: Record<PracticeMode, string> = {
   impromptu: "生成一个适合即兴表达的开放问题。主题范围要广，重点是让用户快速形成观点并给出理由。不要生成知识问答题。",
   concept: "选择一个适合费曼式表达训练的概念或术语，让用户用自己的语言解释。概念可来自商业、科技、经济、社会科学或日常认知。只把概念本身作为 question。",
-  defense: "生成一个具体的求职面试、项目答辩、论文答辩或比赛答辩场景，并给出首个需要用户回答的问题。context 写场景，question 写问题。",
+  defense: "生成一道通用求职面试题，覆盖自我介绍、经历深挖、行为面试、情景面试、岗位理解等范围。问题和追问必须允许用户使用校园、实习、兼职或项目经历回答，不默认用户有全职工作经验。不得生成非求职面试类的学术、竞赛、创业或复杂项目汇报场景，不要求用户虚构复杂背景，也不要求算法、编程、金融、法律等专业知识。context 写简短面试场景，question 写面试官问题。",
 };
 
 const DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
   简单: "主题常见、理解门槛低、问题具体；用户无需复杂背景知识即可开始回答，后续追问压力较低。",
   普通: "需要一定的观点组织、解释和论证，保持正常成年人或大学生的默认训练强度。",
   困难: "题目更开放或复杂，需要处理冲突、权衡、抽象概念、边界条件或较高压力的质疑。",
+};
+
+const INTERVIEW_DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
+  简单: "使用常规求职面试问题，聚焦自我介绍、校园经历、优势、动机或学习能力；不要求专业知识，不预设复杂项目。",
+  普通: "使用常见行为面试或情景面试问题，要求用户结合真实经历说明背景、行动和结果；不要求专业知识或虚构项目。",
+  困难: "主问题仍是常见求职面试问题，但可以要求用户面对更直接的质疑、权衡或结果追问；不要变成算法、编程、金融、法律等专业考试。",
 };
 
 function chooseDifficulty(randomValue = Math.random()): QuestionDifficulty {
@@ -54,6 +60,7 @@ export async function POST(request: Request) {
   }
 
   const difficulty = chooseDifficulty();
+  const difficultyPrompt = body.mode === "defense" ? INTERVIEW_DIFFICULTY_PROMPTS[difficulty] : DIFFICULTY_PROMPTS[difficulty];
   const apiKey = env.DEEPSEEK_API_KEY;
   if (!apiKey) return Response.json({ error: "AI 题目生成服务尚未连接。" }, { status: 503 });
 
@@ -63,9 +70,9 @@ export async function POST(request: Request) {
     `训练模式：${body.mode}`,
     `本次难度：${difficulty}`,
     `模式要求：${MODE_PROMPTS[body.mode]}`,
-    `难度要求：${DIFFICULTY_PROMPTS[difficulty]}`,
+    `难度要求：${difficultyPrompt}`,
     "生成一道新的中文训练题，不要解释评分标准。",
-    "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟答辩必须填写 context。",
+    "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景。",
   ].join("\n");
 
   try {

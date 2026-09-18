@@ -1,20 +1,21 @@
 # EclipSay（即言）项目交接文档
 
 > 更新时间：2026-09-18  
-> 当前稳定断点：`main` / `38ff738`（tag：`stable-2026-09-18`）  
+> 当前线上断点：以 `origin/main` 为准（反馈页重构与模拟面试改造按部署记录推进）
 > 线上地址：https://speakup-mvp.muzy7810.chatgpt.site/  
 > GitHub：https://github.com/muzy7810/speakup-mvp  
 > 本文基于当前仓库代码、Git 状态和实际构建结果整理，不代表尚未实现的历史设想。
 
 ## 0. 当前状态摘要
 
-- 工作区在编写本文前为干净状态，`main` 与 `github/main`、Sites 的 `origin/main` 一致。
+- 当前工作分支为 `codex/interview-mode`，第三模式业务已从模拟答辩改为模拟面试，并完成题库、Prompt、评分维度和可见文案同步。
 - 当前生产构建可通过：`npm run build`（本机实际使用随 Codex 提供的 Node 运行 `scripts/run-framework.mjs build`）。
 - `tests/` 当前没有测试文件；现有验证主要依赖构建、辅助检查脚本和人工端到端测试。
 - 定向 ESLint（`app lib hooks components scripts`）当前有 4 个 error、7 个 warning，详见“已知问题”。直接执行 `npm run lint` 还会扫描 `.sites-runtime` 生成物并产生大量无关输出。
-- 本次交接只新增本文件，没有修改任何业务代码。
+- 本文已同步记录反馈页重构和模拟面试改造，后续 Agent 应以当前代码为准。
 - 根目录 `README.md` 已过时：仍使用 SpeakUp 名称，并错误声称浏览器本地转写、录音不上传、反馈页使用模拟数据。真实实现以本文件和代码为准。
-- 当前工作分支 `codex/feedback-redesign` 已重做评分反馈页的信息架构，并把评分展示结构扩展为 `summaryTitle`、`summary` 及维度级 `diagnosis`/`evidence`；评分尺度、四维 25 分和总分 100 分体系未变。
+- 反馈页已重做信息架构，并把评分展示结构扩展为 `summaryTitle`、`summary` 及维度级 `diagnosis`/`evidence`；评分尺度、四维 25 分和总分 100 分体系未变。
+- 第三模式用户可见名称已统一为“模拟面试”，题库、主问题/追问 Prompt、评分 Prompt 和四维评分全部改为真实求职面试语境；内部 identifier 继续保留 `defense` 以兼容 session、API 和缓存。
 
 ## 1. 产品概述
 
@@ -24,7 +25,7 @@ EclipSay（中文名“即言”）是一款中文 AI 表达训练 Web 产品。
 
 - 临场组织观点；
 - 把陌生或复杂概念讲清楚；
-- 面对面试、答辩和质疑时持续回应；
+- 面对面试追问和质疑时持续回应；
 - 在多轮追问下保持逻辑、准确性与表达稳定性。
 
 它不是通用聊天产品、知识课程平台或完整学习管理系统。当前没有账号、历史记录云同步、社交、付费和后台运营系统。
@@ -51,14 +52,14 @@ EclipSay（中文名“即言”）是一款中文 AI 表达训练 Web 产品。
 6. 两次追问各有 12 秒准备时间，共 3 轮回答。
 7. 评分维度：理解准确度、通俗解释能力、例子恰当度、理解稳定度。
 
-#### 模拟答辩（`defense`）
+#### 模拟面试（`defense`）
 
-1. 首页选择“模拟答辩”。
-2. 系统生成具体面试/项目/论文/比赛答辩场景与首个问题；失败时使用该模式本地题库。
+1. 首页选择“模拟面试”。
+2. 系统生成真实求职面试问题与首个问题；失败时使用该模式本地题库。
 3. 主问题准备 30 秒，归零后自动尝试录音。
-4. 用户回答后，AI 以审慎但尊重的面试官/评委视角连续深挖事实、依据、贡献和风险。
+4. 用户回答后，AI 以真实但尊重的面试官视角连续追问经历、行动、结果和个人贡献。
 5. 五次追问各有 6 秒准备时间，共 6 轮回答。
-6. 评分维度：事实可信度、逻辑防守能力、个人贡献清晰度、压力应对能力。
+6. 评分维度：回答质量、结构与逻辑、可信度与个人贡献、追问应对。
 
 ### 1.3 当前 MVP 产品边界
 
@@ -115,7 +116,7 @@ web/
 │        ├─ shared.ts                   统一量表、难度校准、稳定性和 JSON 约束
 │        ├─ impromptu.ts                即兴表达评分 Prompt
 │        ├─ concept.ts                  概念解释评分 Prompt
-│        ├─ defense.ts                  模拟答辩评分 Prompt
+│        ├─ defense.ts                  模拟面试评分 Prompt
 │        └─ index.ts                    组合共享规则与模式 Prompt
 ├─ components/ui/                       shadcn UI 组件库；当前核心页主要使用 Button
 ├─ scripts/
@@ -200,8 +201,8 @@ TENCENT_ASR_ENGINE
 位置：`app/api/follow-up/route.ts`。
 
 - 每次传入所有已经完成的问答，而不只传最后一句回答。
-- `MODE_GUIDANCE` 分别定义即兴表达、概念解释、模拟答辩的追问角色和重点。
-- `DIFFICULTY_GUIDANCE` 控制追问压力：简单偏补充、普通要求组织论证、困难可加入冲突/权衡/质疑。
+- `MODE_GUIDANCE` 分别定义即兴表达、概念解释、模拟面试的追问角色和重点。
+- `DIFFICULTY_GUIDANCE` 控制即兴/概念的追问压力；模拟面试使用 `INTERVIEW_DIFFICULTY_GUIDANCE`，简单偏澄清补充，普通要求细节与个人贡献，困难形成合理压力面试。
 - 12 秒超时，限制对话 1–6 轮、问题最多 1000 字、回答最多 6000 字。
 - 失败后练习页进入 `ai-error`，用户可以重试或使用 `practice-session.ts#createFollowUp()` 的本地备用追问继续。
 
@@ -224,14 +225,14 @@ Prompt 文件：
 - 共享尺度与输出约束：`lib/scoring/prompts/shared.ts`
 - 即兴表达：`lib/scoring/prompts/impromptu.ts`
 - 概念解释：`lib/scoring/prompts/concept.ts`
-- 模拟答辩：`lib/scoring/prompts/defense.ts`
+- 模拟面试（内部 identifier：`defense`）：`lib/scoring/prompts/defense.ts`
 - 拼装入口：`lib/scoring/prompts/index.ts`
 
 这些 Prompt 已完成一次专门校准，目前属于稳定核心，不应因“让分数好看”或“代码更统一”随意修改。尤其必须保留：
 
 - 即兴表达不要求固定“观点—理由—例子—总结”模板；论据看是否足以支撑观点，而非机械计数。
 - 概念解释中“没举例”不等同于“错误例子”；只有题目明确要求或概念确实需要时才合理扣分。
-- 模拟答辩不以“越具体越可信”为规则；诚实说明信息边界不应自动低分，也不能根据文字猜测心理状态。
+- 模拟面试评分使用回答质量、结构与逻辑、可信度与个人贡献、追问应对四项；不以“越具体就越可信”为规则，诚实说明信息边界不应自动低分，也不能根据文字猜测心理状态。
 - 三种模式共享同一量表，但保留不同维度和 Prompt；难度只调整合理预期。
 - `schema.ts`、Prompt JSON 说明、前端结果结构必须同步，不能单改一处。
 
@@ -256,7 +257,7 @@ Prompt 文件：
 - [x] 最近本地题目去重（每模式保留最近 5 个 ID）；
 - [x] 即兴表达 30 秒准备、2 次追问；
 - [x] 概念解释不限时查阅准备、2 次追问；
-- [x] 模拟答辩 30 秒准备、5 次追问；
+- [x] 模拟面试 30 秒准备、5 次追问；
 - [x] 定时模式倒计时归零自动开始录音，并有 ref guard 防止重复触发；
 - [x] 浏览器麦克风权限、录音、试听、重新录制；
 - [x] 停止录音等待最终 Blob，并保留异常时已有录音；
@@ -371,11 +372,12 @@ Prompt 文件：
 8. `schema.ts` 与前后端共同依赖的评分结果字段、维度顺序、`diagnosis`/`evidence` 结构；旧缓存因 schema 不兼容会被清除并重新评分；
 9. `PracticeSession` 的字段与 `sessionStorage` key，除非同时处理旧会话兼容；
 10. 目前的 `window.location.href` 导航策略；修改前必须重现并验证 Vinext 路由稳定性。
+11. `defense` 作为第三模式的持久化/API 内部 identifier 暂时保留，避免破坏旧 session、评分缓存和接口兼容；用户可见内容统一使用“模拟面试”。
 
 ## 10. 开发注意事项与高回归风险
 
 - `practice/page.tsx` 同时承担 UI、计时器、录音、转写、追问和会话推进，是最高风险文件。任何修改先画清 `preparing → recording → transcribing → recorded → thinking/ai-error → preparing/feedback` 状态流，并测试手动提前开始与自动开始竞争。
-- 每轮总数是 `followUpCount + 1`。即兴/概念应为 3 轮，答辩为 6 轮；修改轮次会影响进度、完成判断、反馈页校验和 API turns 上限。
+- 每轮总数是 `followUpCount + 1`。即兴/概念应为 3 轮，模拟面试为 6 轮；修改轮次会影响进度、完成判断、反馈页校验和 API turns 上限。
 - 换题、重录、页面卸载都必须清理 timer、MediaStream、旧异步请求和 object URL，防止多录音器、旧响应覆盖新状态或内存泄漏。
 - 原始录音必须在转写失败时保留；不得把转写错误处理写成 `reset()` 整段录音。
 - 浏览器录制 MIME 不是腾讯云所需格式，必须保留前端 WAV 转换；不要直接把 webm/ogg/mp4 交给当前服务端逻辑。

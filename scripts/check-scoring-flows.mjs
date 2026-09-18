@@ -26,12 +26,12 @@ const scenarios = [
     mode: "defense",
     difficulty: "困难",
     turns: [
-      { question: "请说明你的项目价值和个人贡献。", answer: "我们做得挺好的，我参与了很多事情，结果也不错。" },
-      { question: "请给出具体数据。", answer: "数据反正不错，大家都比较满意。" },
-      { question: "你个人具体负责什么？", answer: "就是项目里的事情，基本都做了一些。" },
-      { question: "如何验证你的贡献？", answer: "团队的人应该都知道。" },
-      { question: "最大的失败是什么？", answer: "没有什么特别大的失败。" },
-      { question: "如果重新做一次会改什么？", answer: "大概还是按原来的方法做。" },
+      { question: "请介绍一次你在团队中解决分歧的经历。", answer: "我们做得挺好的，我参与了很多事情，结果也不错。" },
+      { question: "你具体做了什么？", answer: "反正就是帮忙协调了一下，大家都比较满意。" },
+      { question: "这件事里哪些是你个人负责的？", answer: "就是一些沟通和协调，基本都做了一些。" },
+      { question: "别人可以如何验证你的贡献？", answer: "团队的人应该都知道。" },
+      { question: "如果分歧没有解决，你会怎么做？", answer: "那就再说吧，没有什么特别的办法。" },
+      { question: "如果重新经历一次会改什么？", answer: "大概还是按原来的方法做。" },
     ],
   },
   {
@@ -46,12 +46,20 @@ const scenarios = [
   },
 ];
 
+const expectedDimensions = {
+  impromptu: ["观点明确度", "结构清晰度", "论据充分度", "追问应对能力"],
+  concept: ["理解准确度", "通俗解释能力", "例子恰当度", "理解稳定度"],
+  defense: ["回答质量", "结构与逻辑", "可信度与个人贡献", "追问应对"],
+};
+
 function validate(result, expectedMode) {
   if (!result || result.mode !== expectedMode || !Number.isInteger(result.totalScore)) throw new Error("评分基础字段错误。");
   if (!Array.isArray(result.dimensions) || result.dimensions.length !== 4) throw new Error("评分维度数量错误。");
   const sum = result.dimensions.reduce((value, item) => value + item.score, 0);
   if (sum !== result.totalScore) throw new Error("总分与维度得分不一致。");
   if (result.dimensions.some((item) => !Number.isInteger(item.score) || item.score < 0 || item.score > 25 || item.maxScore !== 25)) throw new Error("维度分数越界。");
+  const actualDimensions = result.dimensions.map((item) => item.name);
+  if (JSON.stringify(actualDimensions) !== JSON.stringify(expectedDimensions[expectedMode])) throw new Error("评分维度与模式不匹配。");
   if (result.dimensions.some((item) => typeof item.diagnosis !== "string" || !item.diagnosis.trim() || typeof item.evidence !== "string" || !item.evidence.trim())) throw new Error("维度诊断字段不完整。");
   if (typeof result.summaryTitle !== "string" || !result.summaryTitle.trim()) throw new Error("综合点评标题缺失。");
   if (typeof result.summary !== "string" || !result.summary.trim()) throw new Error("综合点评内容缺失。");

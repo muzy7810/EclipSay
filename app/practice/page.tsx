@@ -77,7 +77,7 @@ export default function PracticePage() {
   const currentTurn = session?.turns[session.turns.length - 1];
   const currentQuestion = currentTurn?.question ?? "";
   const totalRounds = (session?.followUpCount ?? modeConfig.followUpCount) + 1;
-  const openingLabel = session?.mode === "concept" ? "本轮关键词" : session?.mode === "defense" ? "场景问题" : "主问题";
+  const openingLabel = session?.mode === "concept" ? "本轮关键词" : session?.mode === "defense" ? "面试问题" : "主问题";
   const roundLabel = session?.round === 0 ? openingLabel : `追问 ${session?.round}`;
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .7 : .25)) / totalRounds) * 100;
   const difficultyMeta = getDifficultyMeta(session?.difficulty ?? "普通");
@@ -216,10 +216,10 @@ export default function PracticePage() {
               </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
                 <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">准备时间</div></div>
               </div>}
-              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeConfig.preparationHint : session.mode === "defense" ? "保持简洁，直接回应这一轮质疑" : "围绕刚才的回答继续展开"}</p>
+              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeConfig.preparationHint : session.mode === "defense" ? "直接回应面试官的追问，补充具体细节" : "围绕刚才的回答继续展开"}</p>
               <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : session.round === 0 ? modeConfig.answerLabel : "回答追问"}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? "换一个概念" : session.mode === "defense" ? "换一个场景" : "换一道题"}</Button>}
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? "换一个概念" : session.mode === "defense" ? "换一道面试题" : "换一道题"}</Button>}
               </div>
               {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
@@ -260,7 +260,7 @@ export default function PracticePage() {
 
             {stage === "thinking" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-primary" /> : <TimerReset className="size-10 animate-pulse text-primary" />}</div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? "正在整理本次反馈" : session.mode === "defense" ? "正在准备下一轮深挖" : "正在根据你的回答生成追问"}</p>
+              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? "正在整理本次反馈" : session.mode === "defense" ? "正在准备下一轮面试追问" : "正在根据你的回答生成追问"}</p>
               <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? "AI 正在阅读完整对话，生成一个紧扣内容的问题" : "请稍候…"}</p>
             </div>}
 

@@ -78,19 +78,19 @@ export const MODES: ModeConfig[] = [
   },
   {
     id: "defense",
-    name: "模拟答辩",
-    description: "模拟真实面试与答辩，接受连续深度追问",
-    flowLabel: "进入场景 → 回答 → 5 轮连续深挖",
-    startLabel: "开始模拟答辩",
+    name: "模拟面试",
+    description: "模拟真实求职面试，在连续追问中训练临场表达与应对能力",
+    flowLabel: "进入面试 → 回答 → 5 轮连续追问",
+    startLabel: "开始模拟面试",
     preparationType: "timed",
     preparationSeconds: 30,
     followUpPreparationSeconds: 6,
     followUpCount: 5,
-    preparationHint: "先明确你的角色、核心结论和可以支撑它的事实",
-    answerLabel: "开始答辩",
-    conversationStyle: "像审慎但尊重人的面试官或评委，持续验证事实、数据、逻辑与个人贡献。",
-    questionGenerationPrompt: "给出一个具体的求职面试、项目答辩、论文或比赛答辩场景和首个问题。",
-    feedbackPrompt: "分析回答可信度、细节充分度、逻辑防守、个人贡献、压力应对和连续表达稳定性。",
+    preparationHint: "先梳理真实经历中的背景、行动和结果，再组织回答",
+    answerLabel: "开始回答",
+    conversationStyle: "像真实面试官，紧扣候选人的经历、行动、结果和个人贡献连续追问。",
+    questionGenerationPrompt: "生成一个通用求职面试问题，聚焦真实经历、行为面试、岗位理解和个人能力。",
+    feedbackPrompt: "分析回答质量、结构与逻辑、可信度与个人贡献、追问应对。",
   },
 ];
 
@@ -162,26 +162,26 @@ export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
     { id: "c20", text: "因果关系与相关关系", topic: "研究方法", difficulty: "困难" },
   ],
   defense: [
-    { id: "d01", context: "你正在参加一场实习生面试。", text: "请做一分钟自我介绍，并说明你为什么适合这个岗位。", topic: "求职面试", difficulty: "简单" },
-    { id: "d02", context: "你正在参加校园社团负责人竞选。", text: "请介绍你的优势，以及你准备解决的第一个问题。", topic: "竞选答辩", difficulty: "简单" },
-    { id: "d03", context: "你需要向团队复盘一次合作经历。", text: "请介绍你的角色、采取的行动和最终结果。", topic: "经历深挖", difficulty: "简单" },
-    { id: "d04", context: "老师正在检查你对课程项目的理解。", text: "请说明项目要解决的问题，以及你采用这个方案的原因。", topic: "课程答辩", difficulty: "简单" },
-    { id: "d05", context: "你正在向部门负责人汇报一个延期项目。", text: "请解释延期原因、当前风险和下一步计划。", topic: "工作答辩", difficulty: "简单" },
-    { id: "d06", context: "你正在申请一项活动预算。", text: "请说明为什么这项投入是必要的，以及预期效果。", topic: "资源争取", difficulty: "简单" },
-    { id: "d07", context: "你正在参加产品经理实习生面试。", text: "请介绍一个你做过的项目，并说明你具体负责什么。", topic: "求职面试", difficulty: "普通" },
-    { id: "d08", context: "你正在向评委介绍一款面向大学生的 AI 产品。", text: "请说明它解决了什么真实问题，以及用户为什么需要它。", topic: "产品答辩", difficulty: "普通" },
-    { id: "d09", context: "你正在进行毕业论文中期答辩。", text: "请说明你的核心研究问题、方法和目前结论。", topic: "论文答辩", difficulty: "普通" },
-    { id: "d10", context: "你负责的活动参与人数低于预期。", text: "请复盘主要原因，并说明你会如何重新设计。", topic: "项目复盘", difficulty: "普通" },
-    { id: "d11", context: "你正在向管理层提议引入一个新工具。", text: "请说明它能解决什么问题，以及为什么值得现在投入。", topic: "方案答辩", difficulty: "普通" },
-    { id: "d12", context: "面试官要求你证明自己的数据分析能力。", text: "请介绍一次你使用数据影响决策的经历。", topic: "能力验证", difficulty: "普通" },
-    { id: "d13", context: "你正在向客户解释一次没有达到目标的交付。", text: "请说明问题、责任和补救方案。", topic: "客户沟通", difficulty: "普通" },
-    { id: "d14", context: "比赛评委认为你的方案与现有产品差异不大。", text: "请说明你的核心差异和不可替代性。", topic: "比赛答辩", difficulty: "困难" },
-    { id: "d15", context: "投资人质疑你的产品可以被通用 AI 工具轻易替代。", text: "请说明用户为什么仍然需要你的产品。", topic: "商业答辩", difficulty: "困难" },
-    { id: "d16", context: "论文评委认为你的样本量不足以支持结论。", text: "请解释样本选择，并回应这一质疑。", topic: "论文答辩", difficulty: "困难" },
-    { id: "d17", context: "管理层认为你的项目投入过高、回报不确定。", text: "请说明为什么应该继续，以及停止项目的代价。", topic: "项目答辩", difficulty: "困难" },
-    { id: "d18", context: "面试官怀疑你夸大了自己在团队项目中的贡献。", text: "请清楚区分个人贡献、团队贡献和可验证的结果。", topic: "经历验证", difficulty: "困难" },
-    { id: "d19", context: "评委临时改变条件：预算减少一半、时间缩短三分之一。", text: "请重新确定优先级，并说明你会放弃什么。", topic: "压力决策", difficulty: "困难" },
-    { id: "d20", context: "你的方案上线后用户留存明显低于预期。", text: "请判断最可能的问题，并设计验证顺序。", topic: "产品答辩", difficulty: "困难" },
+    { id: "d01", context: "你正在参加一场校招或实习面试。", text: "请先做一个简短的自我介绍，并说明你为什么对这个岗位感兴趣。", topic: "自我介绍", difficulty: "简单" },
+    { id: "d02", context: "面试官正在了解你的校园经历。", text: "请分享一次你在校园活动中承担责任并完成任务的经历。", topic: "校园经历", difficulty: "简单" },
+    { id: "d03", context: "面试官希望你用具体例子说明自己的优势。", text: "你最大的优势是什么？请用一个具体经历说明。", topic: "优势表达", difficulty: "简单" },
+    { id: "d04", context: "面试官正在了解你的团队合作方式。", text: "请介绍一次你和他人合作完成任务的经历。你在其中具体做了什么？", topic: "团队合作", difficulty: "简单" },
+    { id: "d05", context: "面试官想了解你的学习方式。", text: "请讲一次你快速学习并应用一项新技能的经历。", topic: "学习能力", difficulty: "简单" },
+    { id: "d06", context: "面试官正在了解你的职业方向。", text: "你目前如何规划自己的职业方向？为什么？", topic: "职业规划", difficulty: "简单" },
+    { id: "d07", context: "面试官想了解你的自我认知。", text: "你希望提升哪一项能力？为什么它对你重要？", topic: "自我认知", difficulty: "简单" },
+    { id: "d08", context: "你正在参加一场行为面试。", text: "请介绍一次你在团队中解决分歧的经历。你具体做了什么？结果如何？", topic: "分歧处理", difficulty: "普通" },
+    { id: "d09", context: "面试官正在深挖一次未达预期的经历。", text: "请讲一次你没有达到预期结果的经历。原因是什么？你后来如何调整？", topic: "失败与复盘", difficulty: "普通" },
+    { id: "d10", context: "面试官想了解你面对不确定性的处理方式。", text: "请描述一次你在信息不充分时仍然需要推进事情的经历。", topic: "问题解决", difficulty: "普通" },
+    { id: "d11", context: "面试官正在了解你的工作方法。", text: "当多项任务同时进行时，你如何安排优先级？请结合例子说明。", topic: "时间管理", difficulty: "普通" },
+    { id: "d12", context: "面试官正在了解你的主动性和影响力。", text: "请分享一次你主动推动事情发生、但没有正式权力的经历。", topic: "领导力", difficulty: "普通" },
+    { id: "d13", context: "面试官正在考察你的沟通表达能力。", text: "请讲一次你把复杂信息解释给他人并促成理解的经历。", topic: "沟通能力", difficulty: "普通" },
+    { id: "d14", context: "面试官正在判断你对岗位的理解。", text: "你如何判断自己适合这个岗位？请结合自身经历说明。", topic: "岗位理解", difficulty: "普通" },
+    { id: "d15", context: "面试官在追问你的成果证据。", text: "如果要证明你在一段经历中的实际影响，你会提供哪些证据？", topic: "成果验证", difficulty: "困难" },
+    { id: "d16", context: "面试官对你描述的个人贡献提出质疑。", text: "如果面试官认为你对自己贡献的描述被放大了，你会如何回应？", topic: "贡献质疑", difficulty: "困难" },
+    { id: "d17", context: "这是一次压力面试。", text: "请讲一次你做出不理想判断的经历。如果重新选择，你会改变什么？", topic: "反思与判断", difficulty: "困难" },
+    { id: "d18", context: "面试官在考察你处理分歧的方式。", text: "如果你和直属领导对工作优先级有不同判断，你会如何处理？", topic: "压力沟通", difficulty: "困难" },
+    { id: "d19", context: "面试官在追问你面对持续受挫时的反应。", text: "当结果持续不理想时，你通常会如何处理？请说明判断和行动顺序。", topic: "持续受挫", difficulty: "困难" },
+    { id: "d20", context: "面试官在了解你从失败中学习的能力。", text: "请讲一次你没有说服他人的经历。你认为原因是什么，现在会怎么做？", topic: "影响力复盘", difficulty: "困难" },
   ],
 };
 
@@ -287,11 +287,11 @@ export function createFollowUp(session: PracticeSession): string {
       (value) => `你刚才把概念解释为${value}。它在什么情况下可能不适用，或者最容易和什么概念混淆？`,
     ],
     defense: [
-      (value) => `你刚才提到${value}。其中最关键的事实或数据是什么？`,
-      () => "为什么选择这种做法？当时还有哪些方案，你排除了什么？",
-      () => "这项结果中，哪些是你的个人贡献？别人可以如何验证？",
-      () => "如果核心假设不成立，你会最先调整哪一部分？为什么？",
-      () => "如果重新做一次，你认为当前方案最大的缺陷是什么？你会如何修正？",
+      (value) => `你刚才提到${value}。当时你具体采取了哪些行动？最后结果如何？`,
+      () => "这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？",
+      () => "如果当时你的方案没有被采纳，你会怎么调整？",
+      () => "回顾这次经历，你认为最关键的一次判断是什么？依据是什么？",
+      () => "如果重新经历一次，你会改变哪一个具体做法？为什么？",
     ],
   };
   return templates[session.mode][index](excerpt);
@@ -306,8 +306,9 @@ export function loadSession(): PracticeSession | null {
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as PracticeSession;
-    if (!MODES.some((mode) => mode.id === parsed.mode)) return null;
-    return parsed;
+    const modeInfo = MODES.find((mode) => mode.id === parsed.mode);
+    if (!modeInfo) return null;
+    return { ...parsed, modeName: modeInfo.name };
   } catch {
     return null;
   }
