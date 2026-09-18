@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { PracticeMode, QuestionDifficulty } from "../practice-session";
+import type { Language } from "../i18n";
 import { getScoringPrompt } from "./prompts";
 import { parseScoringText, type ScoringResult } from "./schema";
 
@@ -12,6 +13,7 @@ export interface ScoringInput {
   mode: PracticeMode;
   difficulty: QuestionDifficulty;
   turns: ScoringTurn[];
+  feedbackLanguage: Language;
 }
 
 type DeepSeekResponse = {
@@ -59,7 +61,7 @@ export async function scoreConversation(input: ScoringInput): Promise<ScoringRes
       body: JSON.stringify({
         model: env.DEEPSEEK_MODEL || "deepseek-flash",
         messages: [
-          { role: "system", content: getScoringPrompt(input.mode) },
+          { role: "system", content: getScoringPrompt(input.mode, input.feedbackLanguage) },
           {
             role: "user",
             content: [

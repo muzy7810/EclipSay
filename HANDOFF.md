@@ -15,7 +15,7 @@
 - 本文已同步记录反馈页重构和模拟面试改造，后续 Agent 应以当前代码为准。
 - 根目录 `README.md` 已过时：仍使用 SpeakUp 名称，并错误声称浏览器本地转写、录音不上传、反馈页使用模拟数据。真实实现以本文件和代码为准。
 - 反馈页已重做信息架构，并把评分展示结构扩展为 `summaryTitle`、`summary` 及维度级 `diagnosis`/`evidence`；评分尺度、四维 25 分和总分 100 分体系未变。
-- 第三模式用户可见名称已统一为“模拟面试”，题库、主问题/追问 Prompt、评分 Prompt 和四维评分全部改为真实求职面试语境；内部 identifier 继续保留 `defense` 以兼容 session、API 和缓存。
+- 第三模式用户可见名称已统一为“模拟面试”，题库、主问题/追问 Prompt、评分 Prompt 和四维评分全部改为真实求职面试语境；内部 identifier 继续保留 `defense` 以兼容 session、API 和缓存。`n- 已引入 `trainingLanguage` / `feedbackLanguage` 双语状态：首页切换中英文，训练链路传递 `language`，反馈页可单独切换点评语言，并通过 `/api/scoring/translate` 只本地化点评文字、不重新评分。
 
 ## 1. 产品概述
 
@@ -203,7 +203,7 @@ TENCENT_ASR_ENGINE
 
 - 每次传入所有已经完成的问答，而不只传最后一句回答。
 - 模拟面试追问必须基于用户上一轮明确说过的信息，只选一个点深挖；信息不足时先用开放式问题获取，不虚构经历、职责、结果、困难、奖项或动机。
-- `MODE_GUIDANCE` 分别定义即兴表达、概念解释、模拟面试的追问角色和重点。
+- `MODE_GUIDANCE` 分别定义即兴表达、概念解释、模拟面试的追问角色和重点；`language` 决定主问题和追问的输出语言。
 - `DIFFICULTY_GUIDANCE` 控制即兴/概念的追问压力；模拟面试使用 `INTERVIEW_DIFFICULTY_GUIDANCE`，简单偏澄清补充，普通要求细节与个人贡献，困难形成合理压力面试。
 - 12 秒超时，限制对话 1–6 轮、问题最多 1000 字、回答最多 6000 字。
 - 失败后练习页进入 `ai-error`，用户可以重试或使用 `practice-session.ts#createFollowUp()` 的本地备用追问继续。
@@ -212,7 +212,7 @@ TENCENT_ASR_ENGINE
 
 入口：`app/api/scoring/route.ts` → `lib/scoring/scoring-service.ts`。
 
-- 使用完整问答、当前模式和难度；20 秒超时、`temperature: 0.2`、JSON mode。
+- 使用完整问答、当前模式和难度；20 秒超时、`temperature: 0.2`、JSON mode。`feedbackLanguage` 只控制 AI 点评文字语言，不改变分数和用户原话。
 - 每个模式四个维度，每项 0–25，总分 0–100。
 - `schema.ts` 强制字段、维度名称和顺序；如果四项分数合法，会把总分修复为四项之和。
 - 当前结果结构：`mode`、`totalScore`、`dimensions[{ key, name, score, maxScore, diagnosis, evidence }]`、`summaryTitle`、`summary`、`strength`、`mainProblem`、`nextStep`。

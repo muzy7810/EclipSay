@@ -1,7 +1,9 @@
 import { env } from "cloudflare:workers";
 import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
+import type { Language } from "@/lib/i18n";
+import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
 
-type QuestionRequest = { mode?: PracticeMode };
+type QuestionRequest = { mode?: PracticeMode; language?: Language };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
 type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string; type?: string } };
 
@@ -59,6 +61,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "训练模式无效。" }, { status: 400 });
   }
 
+  const language: Language = body.language === "en" ? "en" : "zh";
   const difficulty = chooseDifficulty();
   const difficultyPrompt = body.mode === "defense" ? INTERVIEW_DIFFICULTY_PROMPTS[difficulty] : DIFFICULTY_PROMPTS[difficulty];
   const apiKey = env.DEEPSEEK_API_KEY;
@@ -71,7 +74,8 @@ export async function POST(request: Request) {
     `本次难度：${difficulty}`,
     `模式要求：${MODE_PROMPTS[body.mode]}`,
     `难度要求：${difficultyPrompt}`,
-    "生成一道新的中文训练题，不要解释评分标准。",
+    getQuestionLanguageInstruction(language),
+    "生成一道新的训练题，不要解释评分标准。",
     "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
   ].join("\n");
 
@@ -112,6 +116,7 @@ export async function POST(request: Request) {
 
     return Response.json({
       mode: body.mode,
+      language,
       difficulty,
       question,
       context: parsed?.context?.trim() || undefined,

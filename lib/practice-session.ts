@@ -1,3 +1,4 @@
+import type { Language } from "./i18n";
 export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
@@ -34,6 +35,7 @@ export interface PracticeSession {
   id: string;
   mode: PracticeMode;
   modeName: string;
+  language: Language;
   difficulty: QuestionDifficulty;
   stage: PracticeStage;
   round: number;
@@ -112,6 +114,7 @@ export interface GeneratedQuestion {
   mode: PracticeMode;
   difficulty: QuestionDifficulty;
   question: string;
+  language?: Language;
   context?: string;
   topic?: string;
 }
@@ -185,6 +188,33 @@ export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
   ],
 };
 
+const ENGLISH_QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
+  impromptu: [
+    { id: "ei01", text: "Should we still value physical books today?", topic: "Reading", difficulty: "简单" },
+    { id: "ei02", text: "What makes a strong friendship?", topic: "Relationships", difficulty: "简单" },
+    { id: "ei03", text: "Does remote work make teams more efficient or less connected?", topic: "Work", difficulty: "普通" },
+    { id: "ei04", text: "Should schools teach knowledge or how to learn?", topic: "Education", difficulty: "普通" },
+    { id: "ei05", text: "How far should public safety go in limiting personal privacy?", topic: "Society", difficulty: "困难" },
+    { id: "ei06", text: "When a majority choice harms a minority, how should rules be made?", topic: "Society", difficulty: "困难" },
+  ],
+  concept: [
+    { id: "ec01", text: "Opportunity cost", topic: "Economics", difficulty: "简单" },
+    { id: "ec02", text: "Sunk cost", topic: "Decision making", difficulty: "简单" },
+    { id: "ec03", text: "Network effect", topic: "Business", difficulty: "普通" },
+    { id: "ec04", text: "Minimum viable product", topic: "Product", difficulty: "普通" },
+    { id: "ec05", text: "Cognitive dissonance", topic: "Psychology", difficulty: "困难" },
+    { id: "ec06", text: "Nash equilibrium", topic: "Game theory", difficulty: "困难" },
+  ],
+  defense: [
+    { id: "ed01", context: "You are in a job interview.", text: "Tell me a little about yourself and why you are interested in this role.", topic: "Self introduction", difficulty: "简单" },
+    { id: "ed02", context: "You are in a job interview.", text: "What is one of your strengths? Give an example from a real experience.", topic: "Strengths", difficulty: "简单" },
+    { id: "ed03", context: "This is a behavioral interview.", text: "Tell me about a time you resolved a disagreement in a team. What did you do?", topic: "Teamwork", difficulty: "普通" },
+    { id: "ed04", context: "The interviewer is asking about a setback.", text: "Tell me about a time you did not meet your own expectations. What happened and what did you change?", topic: "Growth", difficulty: "普通" },
+    { id: "ed05", context: "The interviewer is probing your contribution.", text: "If I asked your teammates, how would they describe the part of the work that was clearly yours?", topic: "Ownership", difficulty: "困难" },
+    { id: "ed06", context: "This is a pressure interview.", text: "Tell me about a choice you would now make differently. What would you change and why?", topic: "Reflection", difficulty: "困难" },
+  ],
+};
+
 const RECENT_QUESTIONS_KEY = "speakup-recent-questions-v2";
 
 export function getModeConfig(mode: PracticeMode): ModeConfig {
@@ -204,8 +234,9 @@ function readRecentQuestions(): Partial<Record<PracticeMode, string[]>> {
   }
 }
 
-export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty): PracticeQuestion {
-  const pool = QUESTION_BANK[mode].filter((question) => question.difficulty === difficulty);
+export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty, language: Language = "zh"): PracticeQuestion {
+  const bank = language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
+  const pool = bank.filter((question) => question.difficulty === difficulty);
   const history = readRecentQuestions();
   const recent = history[mode] ?? [];
   const available = pool.filter((question) => !recent.includes(question.id));
@@ -225,32 +256,33 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
   return "困难";
 }
 
-export async function requestGeneratedQuestion(mode: PracticeMode): Promise<GeneratedQuestion> {
+export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh"): Promise<GeneratedQuestion> {
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode }),
+    body: JSON.stringify({ mode, language }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
-  if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty) {
+  if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== language)) {
     throw new Error(payload.error || "题目生成失败，请重试。");
   }
   return payload as GeneratedQuestion;
 }
 
-function fallbackGeneratedQuestion(mode: PracticeMode): GeneratedQuestion {
+function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh"): GeneratedQuestion {
   const difficulty = chooseRandomDifficulty();
-  const question = drawMainQuestion(mode, difficulty);
-  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic };
+  const question = drawMainQuestion(mode, difficulty, language);
+  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic, language };
 }
 
-export function createSession(mode: PracticeMode, generated?: GeneratedQuestion): PracticeSession {
+export function createSession(mode: PracticeMode, generated?: GeneratedQuestion, language: Language = "zh"): PracticeSession {
   const modeInfo = getModeConfig(mode);
-  const selected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode);
+  const selected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode, language);
   return {
     id: crypto.randomUUID(),
     mode,
     modeName: modeInfo.name,
+    language,
     difficulty: selected.difficulty,
     stage: "preparing",
     round: 0,
@@ -261,9 +293,10 @@ export function createSession(mode: PracticeMode, generated?: GeneratedQuestion)
 }
 
 export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
-  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode);
+  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh");
   return {
     ...session,
+    language: session.language ?? "zh",
     difficulty: selected.difficulty,
     turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: generated ? "ai" : "bank" }],
   };
@@ -271,33 +304,53 @@ export function replaceMainQuestion(session: PracticeSession, generated?: Genera
 
 function answerExcerpt(session: PracticeSession) {
   const answer = session.turns[session.turns.length - 1]?.answer?.replace(/\s+/g, "").slice(0, 22);
-  return answer ? `“${answer}${answer.length >= 22 ? "…" : ""}”` : "刚才的回答";
+  const fallback = session.language === "en" ? "your previous answer" : "刚才的回答";
+  return answer ? `“${answer}${answer.length >= 22 ? "…" : ""}”` : fallback;
 }
 
 export function createFollowUp(session: PracticeSession): string {
   const excerpt = answerExcerpt(session);
   const index = Math.min(session.round, session.followUpCount - 1);
-  const templates: Record<PracticeMode, Array<(value: string) => string>> = {
-    impromptu: [
-      (value) => `你刚才提到${value}。能否用一个具体例子进一步支持这个判断？`,
-      (value) => `如果有人不同意${value}，你认为对方最有力的理由是什么？你会怎样回应？`,
-    ],
-    concept: [
-      (value) => `基于你刚才的解释${value}，请举一个现实中的例子，让完全不了解这个概念的人也能看懂。`,
-      (value) => `你刚才把概念解释为${value}。它在什么情况下可能不适用，或者最容易和什么概念混淆？`,
-    ],
-    defense: [
-      (value) => `你刚才提到${value}。当时你具体采取了哪些行动？最后结果如何？`,
-      (value) => `你刚才提到${value}。这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？`,
-      (value) => `回到你刚才提到的${value}，当时为什么选择这种处理方式？还有别的选择吗？`,
-      (value) => `你刚才提到${value}。如果当时关键条件发生变化，你会如何调整？`,
-      () => "回看这次经历，你认为最需要改进的一个具体做法是什么？为什么？",
-    ],
+  const templates: Record<PracticeMode, Record<Language, Array<(value: string) => string>>> = {
+    impromptu: {
+      zh: [
+        (value) => `你刚才提到${value}。能否用一个具体例子进一步支持这个判断？`,
+        (value) => `如果有人不同意${value}，你认为对方最有力的理由是什么？你会怎样回应？`,
+      ],
+      en: [
+        (value) => `You just mentioned ${value}. Can you support that with a specific example?`,
+        (value) => `If someone disagreed with ${value}, what would be their strongest argument? How would you respond?`,
+      ],
+    },
+    concept: {
+      zh: [
+        (value) => `基于你刚才的解释${value}，请举一个现实中的例子，让完全不了解这个概念的人也能看懂。`,
+        (value) => `你刚才把概念解释为${value}。它在什么情况下可能不适用，或者最容易和什么概念混淆？`,
+      ],
+      en: [
+        (value) => `Based on your explanation ${value}, give a real-world example someone unfamiliar with the concept could understand.`,
+        (value) => `You explained it as ${value}. When might that not apply, or what could it easily be confused with?`,
+      ],
+    },
+    defense: {
+      zh: [
+        (value) => `你刚才提到${value}。当时你具体采取了哪些行动？最后结果如何？`,
+        (value) => `你刚才提到${value}。这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？`,
+        (value) => `回到你刚才提到的${value}，当时为什么选择这种处理方式？还有别的选择吗？`,
+        (value) => `你刚才提到${value}。如果当时关键条件发生变化，你会如何调整？`,
+        () => "回看这次经历，你认为最需要改进的一个具体做法是什么？为什么？",
+      ],
+      en: [
+        (value) => `You mentioned ${value}. What specifically did you do, and what was the result?`,
+        (value) => `You mentioned ${value}. Which parts were your personal responsibility, and how could others verify your contribution?`,
+        (value) => `Going back to ${value}, why did you choose that approach? What other options did you consider?`,
+        (value) => `You mentioned ${value}. If a key condition had changed, how would you have adjusted?`,
+        () => "Looking back, what is one specific thing you would improve, and why?",
+      ],
+    },
   };
-  return templates[session.mode][index](excerpt);
-}
-
-export function saveSession(session: PracticeSession) {
+  return templates[session.mode][session.language === "en" ? "en" : "zh"][index](excerpt);
+}export function saveSession(session: PracticeSession) {
   window.sessionStorage.setItem("speakup-session", JSON.stringify(session));
 }
 
@@ -308,7 +361,7 @@ export function loadSession(): PracticeSession | null {
     const parsed = JSON.parse(value) as PracticeSession;
     const modeInfo = MODES.find((mode) => mode.id === parsed.mode);
     if (!modeInfo) return null;
-    return { ...parsed, modeName: modeInfo.name };
+    return { ...parsed, modeName: modeInfo.name, language: parsed.language === "en" ? "en" : "zh" };
   } catch {
     return null;
   }

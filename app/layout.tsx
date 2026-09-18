@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { LanguageProvider } from "@/components/language-provider";
 
 export const metadata: Metadata = {
   title: "EclipSay · 即言",
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN"><body className="antialiased">{children}</body></html>;
+  return <html lang="zh-CN"><body className="antialiased"><LanguageProvider>{children}</LanguageProvider></body></html>;
 }

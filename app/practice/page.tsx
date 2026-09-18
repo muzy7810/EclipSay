@@ -5,7 +5,9 @@ import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, 
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
-import { createFollowUp, getDifficultyMeta, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { useLanguage } from "@/components/language-provider";
+import { getDifficultyCopy, getModeCopy, getUi } from "@/lib/i18n";
+import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
@@ -16,9 +18,12 @@ export default function PracticePage() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
+  const { language } = useLanguage();
+  const trainingLanguage = session?.language === "en" ? "en" : language;
+  const t = getUi(trainingLanguage);
   const recordingStartPendingRef = useRef(false);
   const automaticStartAttemptedRef = useRef(false);
-  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
+  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder(trainingLanguage);
   const {
     errorMessage: transcriptionError,
     isSupported: transcriptionSupported,
@@ -27,8 +32,10 @@ export default function PracticePage() {
     statusMessage: transcriptionStatus,
     transcribe,
     transcript,
-  } = useSpeechTranscription();
+  } = useSpeechTranscription(trainingLanguage);
   const modeConfig = getModeConfig(session?.mode ?? "impromptu");
+  const modeCopy = session ? getModeCopy(session.mode, trainingLanguage) : getModeCopy("impromptu", trainingLanguage);
+  const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", trainingLanguage);
 
   useEffect(() => {
     const current = loadSession();
@@ -77,16 +84,15 @@ export default function PracticePage() {
   const currentTurn = session?.turns[session.turns.length - 1];
   const currentQuestion = currentTurn?.question ?? "";
   const totalRounds = (session?.followUpCount ?? modeConfig.followUpCount) + 1;
-  const openingLabel = session?.mode === "concept" ? "本轮关键词" : session?.mode === "defense" ? "面试问题" : "主问题";
-  const roundLabel = session?.round === 0 ? openingLabel : `追问 ${session?.round}`;
+  const openingLabel = session?.mode === "concept" ? t.practice.openingConcept : session?.mode === "defense" ? t.practice.openingInterview : t.practice.openingMain;
+  const roundLabel = session?.round === 0 ? openingLabel : t.practice.followUpLabel(session?.round ?? 1);
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .7 : .25)) / totalRounds) * 100;
-  const difficultyMeta = getDifficultyMeta(session?.difficulty ?? "普通");
 
   async function stopRecording() {
     setStage("transcribing");
     const recording = await stop().catch(() => null);
     if (!recording?.size) {
-      setRecordingWarning("这次没有生成可播放的录音，请重新录制。");
+      setRecordingWarning(t.practice.noRecording);
       setStage("recorded");
       return;
     }
@@ -109,7 +115,7 @@ export default function PracticePage() {
 
   async function changeMainQuestion() {
     if (!session || session.round !== 0) return;
-    const generated = await requestGeneratedQuestion(session.mode).catch(() => undefined);
+    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage).catch(() => undefined);
     const next = replaceMainQuestion(session, generated);
     saveSession(next);
     setSession(next);
@@ -120,7 +126,7 @@ export default function PracticePage() {
   async function continueAfterAnswer(answered: PracticeSession, currentRound: number, useFallback = false) {
     if (currentRound >= answered.followUpCount) {
       saveSession({ ...answered, stage: "complete" });
-      window.location.href = "/feedback";
+      window.location.assign("/feedback");
       return;
     }
 
@@ -135,15 +141,16 @@ export default function PracticePage() {
           body: JSON.stringify({
             mode: answered.mode,
             difficulty: answered.difficulty,
+            language: trainingLanguage,
             turns: answered.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
           }),
         });
         const result = await response.json() as { question?: string; error?: string };
-        if (!response.ok || !result.question) throw new Error(result.error || "AI 暂时没有成功生成追问。");
+        if (!response.ok || !result.question) throw new Error(result.error || t.practice.followUpError);
         nextQuestion = result.question;
         source = "ai";
       } catch (error) {
-        setAiError(error instanceof Error ? error.message : "AI 暂时没有成功生成追问。");
+        setAiError(error instanceof Error ? error.message : t.practice.followUpError);
         setSession(answered);
         setStage("ai-error");
         return;
@@ -181,14 +188,14 @@ export default function PracticePage() {
   }
 
   const displayTime = useMemo(() => `${String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:${String(recordingSeconds % 60).padStart(2, "0")}`, [recordingSeconds]);
-  if (!session || stage === "loading") return <main className="grid min-h-screen place-items-center text-sm text-slate-500">正在准备练习…</main>;
+  if (!session || stage === "loading") return <main className="grid min-h-screen place-items-center text-sm text-slate-500">{t.practice.loading}</main>;
 
   return (
     <main className="min-h-screen px-5 py-5 sm:px-8 sm:py-7">
       <div className="mx-auto flex min-h-[calc(100vh-2.5rem)] max-w-5xl flex-col">
         <header className="flex items-center justify-between gap-4">
-          <Button variant="ghost" className="-ml-3 rounded-xl text-slate-400 hover:text-slate-700" onClick={() => window.location.href = "/"}><ArrowLeft />退出练习</Button>
-          <div className="flex items-center gap-3"><span className="hidden text-sm font-medium text-slate-400 sm:block">{session.modeName}</span><span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-500">第 {session.round + 1} / {totalRounds} 轮</span></div>
+          <Button variant="ghost" className="-ml-3 rounded-xl text-slate-400 hover:text-slate-700" onClick={() => window.location.href = "/"}><ArrowLeft />{t.practice.exit}</Button>
+          <div className="flex items-center gap-3"><span className="hidden text-sm font-medium text-slate-400 sm:block">{modeCopy.name}</span><span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-500">{t.practice.round(session.round + 1, totalRounds)}</span></div>
         </header>
         <div className="mt-5 h-1 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(8, progress)}%` }} /></div>
 
@@ -196,12 +203,12 @@ export default function PracticePage() {
           <div className="w-full max-w-[920px] text-center">
             <div className="mb-6 inline-flex items-center gap-2.5 text-sm">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
-                {session.round === 0 ? <BrainCircuit className="size-4 text-slate-400" /> : <WandSparkles className="size-4 text-slate-400" />}{session.round > 0 && currentTurn?.source === "ai" ? "AI 动态追问" : roundLabel}
+                {session.round === 0 ? <BrainCircuit className="size-4 text-slate-400" /> : <WandSparkles className="size-4 text-slate-400" />}{session.round > 0 && currentTurn?.source === "ai" ? t.practice.aiFollowUp : roundLabel}
               </span>
               {session.round === 0 && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/8 px-2.5 py-1 text-xs font-semibold text-primary">
-                {session.difficulty}难度
-                <span className="flex gap-0.5" aria-label={`${difficultyMeta.stars} 星难度`}>
-                  {Array.from({ length: difficultyMeta.stars }, (_, index) => <Star key={index} className="size-3 fill-current" />)}
+                {t.practice.difficultyBadge(difficultyCopy.label)}
+                <span className="flex gap-0.5" aria-label={t.practice.starLabel(difficultyCopy.stars)}>
+                  {Array.from({ length: difficultyCopy.stars }, (_, index) => <Star key={index} className="size-3 fill-current" />)}
                 </span>
               </span>}
             </div>
@@ -211,15 +218,15 @@ export default function PracticePage() {
             {stage === "preparing" && <div className="mt-12">
               {modeConfig.preparationType === "research" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
                 <BookOpenText className="mx-auto size-9 text-primary" />
-                <p className="mt-4 font-semibold text-slate-950">可以查阅资料，不限准备时间</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">当你认为已经理解这个概念后，再开始解释。请尽量使用自己的语言。</p>
+                <p className="mt-4 font-semibold text-slate-950">{t.practice.conceptPrepTitle}</p>
+                <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.conceptPrepBody}</p>
               </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
-                <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">准备时间</div></div>
+                <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
               </div>}
-              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeConfig.preparationHint : session.mode === "defense" ? "直接回应面试官的追问，补充具体细节" : "围绕刚才的回答继续展开"}</p>
+              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeCopy.preparationHint : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>
               <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? "正在请求权限…" : session.round === 0 ? modeConfig.answerLabel : "回答追问"}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? "换一个概念" : session.mode === "defense" ? "换一道面试题" : "换一道题"}</Button>}
+                <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
               </div>
               {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
@@ -227,50 +234,50 @@ export default function PracticePage() {
             {stage === "recording" && <div className="mt-12">
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-primary text-primary-foreground shadow-[var(--shadow-primary-button)]"><span className="absolute inset-0 animate-ping rounded-full bg-primary/20" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
-              <p className="mt-2 text-sm text-slate-500">正在录音 · 结束回答后显示转写结果</p>
-              <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
+              <p className="mt-2 text-sm text-slate-500">{t.practice.recording}</p>
+              <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />{t.practice.endAnswer}</Button>
             </div>}
 
             {stage === "transcribing" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]"><LoaderCircle className="size-10 animate-spin text-primary" /></div>
-              <p className="mt-6 text-base font-semibold text-slate-950">正在生成转写结果</p>
-              <p className="mt-2 text-sm text-slate-500">{transcriptionStatus || "录音已经结束，请稍候…"}</p>
+              <p className="mt-6 text-base font-semibold text-slate-950">{t.practice.transcribing}</p>
+              <p className="mt-2 text-sm text-slate-500">{transcriptionStatus || t.practice.transcribingFallback}</p>
             </div>}
 
             {stage === "recorded" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-emerald-50 shadow-[0_22px_60px_rgba(16,185,129,.14)]"><ShieldCheck className="size-10 text-emerald-600" /></div>
-              <p className="mt-6 text-lg font-semibold text-slate-950">{audioUrl ? "录音完成" : "回答已结束"} · {displayTime}</p>
-              <p className="mt-2 text-sm text-slate-500">{audioUrl ? "先试听录音，再检查自动识别的文字" : "请检查自动识别的文字，或重新录制"}</p>
+              <p className="mt-6 text-lg font-semibold text-slate-950">{audioUrl ? t.practice.recordedWithAudio : t.practice.recordedWithoutAudio} · {displayTime}</p>
+              <p className="mt-2 text-sm text-slate-500">{audioUrl ? t.practice.recordedHintWithAudio : t.practice.recordedHintWithoutAudio}</p>
               <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left shadow-[0_18px_55px_rgba(31,42,84,.08)] sm:p-6">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileAudio className="size-4 text-primary" />录音试听</div>
-                {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>当前浏览器无法播放这段录音。</audio>}
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileAudio className="size-4 text-primary" />{t.practice.audioReview}</div>
+                {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>{t.practice.audioUnsupported}</audio>}
                 {!audioUrl && recordingWarning && <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{recordingWarning}</p>}
-                <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">语音转文字</label>
-                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? "没有识别到文字时，可以在这里手动补充。" : "当前浏览器无法处理录音，可以在这里手动输入。"} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-primary/50 focus:bg-white focus:ring-4 focus:ring-primary/10" />
+                <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">{t.practice.transcriptLabel}</label>
+                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? t.practice.transcriptPlaceholder : t.practice.transcriptManualPlaceholder} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-primary/50 focus:bg-white focus:ring-4 focus:ring-primary/10" />
                 {transcriptionError && <p className="mt-3 text-sm leading-6 text-amber-700">{transcriptionError}</p>}
-                <p className="mt-3 text-xs leading-5 text-slate-400">录音保留在当前页面供试听；自动识别时会将录音发送给腾讯云语音识别服务。</p>
+                <p className="mt-3 text-xs leading-5 text-slate-400">{t.practice.recordingNotice}</p>
               </div>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-                <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
-                {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><WandSparkles />重新识别</Button> : null}
-                <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90"><Check />确认文字并继续</Button>
+                <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />{t.practice.recordAgain}</Button>
+                {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><WandSparkles />{t.practice.retryRecognition}</Button> : null}
+                <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90"><Check />{t.practice.confirmContinue}</Button>
               </div>
-              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.round < session.followUpCount ? "确认后，AI 会结合完整对话生成下一次追问" : "本轮文字会保存为你的真实回答" : "请重新录制，或在转写框中补充文字后继续"}</p>
+              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.round < session.followUpCount ? t.practice.confirmHint : t.practice.saveAnswerHint : t.practice.recordOrEditHint}</p>
             </div>}
 
             {stage === "thinking" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-primary" /> : <TimerReset className="size-10 animate-pulse text-primary" />}</div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? "正在整理本次反馈" : session.mode === "defense" ? "正在准备下一轮面试追问" : "正在根据你的回答生成追问"}</p>
-              <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? "AI 正在阅读完整对话，生成一个紧扣内容的问题" : "请稍候…"}</p>
+              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? t.practice.feedbackNow : session.mode === "defense" ? t.practice.interviewNext : t.practice.generatingFollowUp}</p>
+              <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? t.practice.readingConversation : t.practice.pleaseWait}</p>
             </div>}
 
             {stage === "ai-error" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-amber-50 shadow-[0_22px_60px_rgba(245,158,11,.14)]"><TimerReset className="size-10 text-amber-600" /></div>
-              <p className="mt-6 text-base font-semibold text-slate-950">这次没有生成成功</p>
+              <p className="mt-6 text-base font-semibold text-slate-950">{t.practice.aiErrorTitle}</p>
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{aiError}</p>
               <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90">重新生成</Button>
-                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6">使用备用追问继续</Button>
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90">{t.practice.regenerate}</Button>
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6">{t.practice.useFallback}</Button>
               </div>
             </div>}
           </div>

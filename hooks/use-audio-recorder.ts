@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getUi, type Language } from "@/lib/i18n";
 
 export type MicrophoneState = "idle" | "requesting" | "granted" | "denied" | "unsupported" | "error";
 export type RecorderState = "idle" | "recording" | "recorded";
@@ -16,7 +17,7 @@ function getSupportedMimeType() {
   return candidates.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
-export function useAudioRecorder() {
+export function useAudioRecorder(language: Language = "zh") {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -28,6 +29,7 @@ export function useAudioRecorder() {
   const recordingStartedAtRef = useRef(0);
   const requestSequenceRef = useRef(0);
   const [errorMessage, setErrorMessage] = useState("");
+  const text = useMemo(() => getUi(language).practice, [language]);
 
   const clearAudioUrl = useCallback(() => {
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
@@ -50,7 +52,7 @@ export function useAudioRecorder() {
     setAudioBlob(null);
     setRecorderState("idle");
     setErrorMessage("");
-  }, [clearAudioUrl, releaseMicrophone]);
+  }, [clearAudioUrl, releaseMicrophone, text]);
 
   const start = useCallback(async () => {
     const requestId = requestSequenceRef.current + 1;
@@ -62,7 +64,7 @@ export function useAudioRecorder() {
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setMicrophoneState("unsupported");
-      setErrorMessage("当前浏览器不支持网页录音，请尝试使用最新版 Chrome 或 Edge。");
+      setErrorMessage(text.micUnsupported);
       return false;
     }
 
@@ -97,7 +99,7 @@ export function useAudioRecorder() {
           error: "error" in event ? String(event.error) : "unknown",
         });
         setMicrophoneState("error");
-        setErrorMessage("录音出现问题，请重新尝试。");
+        setErrorMessage(text.recorderError);
         setRecorderState("idle");
         releaseMicrophone();
       };
@@ -115,18 +117,18 @@ export function useAudioRecorder() {
       const name = error instanceof DOMException ? error.name : "";
       if (name === "NotAllowedError" || name === "SecurityError") {
         setMicrophoneState("denied");
-        setErrorMessage("没有获得麦克风权限。请在浏览器地址栏中允许麦克风后重试。");
+        setErrorMessage(text.micDenied);
       } else if (name === "NotFoundError") {
         setMicrophoneState("error");
-        setErrorMessage("没有检测到可用麦克风，请检查设备连接。");
+        setErrorMessage(text.micNotFound);
       } else {
         setMicrophoneState("error");
-        setErrorMessage("暂时无法启动麦克风，请检查浏览器权限后重试。");
+        setErrorMessage(text.micError);
       }
       setRecorderState("idle");
       return false;
     }
-  }, [clearAudioUrl, releaseMicrophone]);
+  }, [clearAudioUrl, releaseMicrophone, text]);
 
   const stop = useCallback(() => new Promise<Blob | null>((resolve) => {
     const recorder = recorderRef.current;
@@ -154,7 +156,7 @@ export function useAudioRecorder() {
     };
     const stopTimeout = window.setTimeout(() => {
       setMicrophoneState("error");
-      setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
+      setErrorMessage(text.stopError);
       setRecorderState("idle");
       const partialBlob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
       debugRecorder("stop timed out", {
@@ -193,7 +195,7 @@ export function useAudioRecorder() {
         return;
       }
       setMicrophoneState("error");
-      setErrorMessage("这次没有生成可播放的录音，但你仍可以检查转写文字或重新录制。");
+      setErrorMessage(text.stopError);
       setRecorderState("idle");
       finish(null);
     };
@@ -205,11 +207,11 @@ export function useAudioRecorder() {
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
       });
       setMicrophoneState("error");
-      setErrorMessage("录音未能正常结束，但你仍可以检查转写文字或重新录制。");
+      setErrorMessage(text.stopError);
       setRecorderState("idle");
       finish(null);
     }
-  }), [audioBlob, releaseMicrophone]);
+  }), [audioBlob, releaseMicrophone, text]);
 
   useEffect(() => () => {
     requestSequenceRef.current += 1;

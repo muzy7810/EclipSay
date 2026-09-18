@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getUi, type Language } from "@/lib/i18n";
 import { convertAudioBlobToWav, supportsAudioConversion } from "@/lib/audio-to-wav";
 
 type TranscriptionResponse = {
@@ -24,7 +25,7 @@ function wait(delayMs: number) {
   return new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
 }
 
-export function useSpeechTranscription() {
+export function useSpeechTranscription(language: Language = "zh") {
   const activeControllerRef = useRef<AbortController | null>(null);
   const sessionIdRef = useRef(0);
   const [isSupported, setIsSupported] = useState(true);
@@ -32,6 +33,7 @@ export function useSpeechTranscription() {
   const [transcript, setTranscript] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+  const text = useMemo(() => getUi(language).practice, [language]);
 
   const cancelCurrentSession = useCallback(() => {
     sessionIdRef.current += 1;
@@ -45,18 +47,18 @@ export function useSpeechTranscription() {
     setErrorMessage("");
     setStatusMessage("");
     setIsTranscribing(false);
-  }, [cancelCurrentSession]);
+  }, [cancelCurrentSession, text]);
 
   const transcribe = useCallback(async (audio: Blob, recordingDurationMs?: number) => {
     cancelCurrentSession();
     const sessionId = sessionIdRef.current;
     setTranscript("");
     setErrorMessage("");
-    setStatusMessage("正在处理录音…");
+    setStatusMessage(text.transcribeStart);
     setIsTranscribing(true);
 
     if (!audio.size) {
-      setErrorMessage("录音文件生成失败，请重新录制。");
+      setErrorMessage(text.noRecording);
       setStatusMessage("");
       setIsTranscribing(false);
       return false;
@@ -64,7 +66,7 @@ export function useSpeechTranscription() {
 
     if (!supportsAudioConversion()) {
       setIsSupported(false);
-      setErrorMessage("当前浏览器无法处理这段录音。录音已保留，你可以试听或重新录制。");
+      setErrorMessage(text.transcriptionUnsupported);
       setStatusMessage("");
       setIsTranscribing(false);
       return false;
@@ -87,7 +89,7 @@ export function useSpeechTranscription() {
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
       });
       if (sessionId !== sessionIdRef.current) return false;
-      setErrorMessage("录音文件处理失败，请重新录制。原录音仍然保留，可以继续试听。");
+      setErrorMessage(text.transcriptionConversionFailed);
       setStatusMessage("");
       setIsTranscribing(false);
       return false;
@@ -96,10 +98,10 @@ export function useSpeechTranscription() {
     for (let attempt = 0; attempt <= MAX_AUTOMATIC_RETRIES; attempt += 1) {
       if (sessionId !== sessionIdRef.current) return false;
       if (attempt > 0) {
-        setStatusMessage(`语音识别请求失败，正在重新识别…（${attempt}/${MAX_AUTOMATIC_RETRIES}）`);
+        setStatusMessage(text.retryingStatus(attempt, MAX_AUTOMATIC_RETRIES));
         await wait(RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
       } else {
-        setStatusMessage("正在识别语音…");
+        setStatusMessage(text.recognizing);
       }
 
       const controller = new AbortController();
@@ -151,10 +153,10 @@ export function useSpeechTranscription() {
         if (sessionId !== sessionIdRef.current) return false;
         if (retryable && attempt < MAX_AUTOMATIC_RETRIES) continue;
         const friendlyError = isTimeout
-          ? "语音识别请求超时，自动重试后仍未恢复。录音已保留，你可以稍后重新识别。"
+          ? text.transcriptionFailed
           : error instanceof Error && error.message
             ? error.message
-            : "语音识别服务暂时不可用。录音已保留，你可以稍后重新识别。";
+            : text.transcriptionFailed;
         setErrorMessage(friendlyError);
         setStatusMessage("");
         setIsTranscribing(false);
@@ -168,7 +170,7 @@ export function useSpeechTranscription() {
     setStatusMessage("");
     setIsTranscribing(false);
     return false;
-  }, [cancelCurrentSession]);
+  }, [cancelCurrentSession, text]);
 
   const updateTranscript = useCallback((value: string) => setTranscript(value), []);
 

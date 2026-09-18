@@ -27,18 +27,18 @@ const dimensionSchema = z.object({
   name: z.string().min(1).max(40),
   score: z.number().int().min(0).max(25),
   maxScore: z.literal(25),
-  diagnosis: z.string().trim().min(4).max(80),
-  evidence: z.string().trim().min(8).max(220),
+  diagnosis: z.string().trim().min(4).max(160),
+  evidence: z.string().trim().min(8).max(360),
 }).strict();
 
 export const scoringResultSchema = z.object({
   mode: z.enum(["impromptu", "concept", "defense"]),
   totalScore: z.number().int().min(0).max(100),
   dimensions: z.array(dimensionSchema).length(4),
-  summaryTitle: z.string().trim().min(4).max(80),
-  summary: z.string().trim().min(12).max(300),
-  strength: z.string().trim().max(300),
-  mainProblem: z.string().trim().min(8).max(300),
+  summaryTitle: z.string().trim().min(4).max(140),
+  summary: z.string().trim().min(12).max(420),
+  strength: z.string().trim().max(420),
+  mainProblem: z.string().trim().min(8).max(420),
   nextStep: z.string().trim().min(8).max(500),
 }).strict();
 

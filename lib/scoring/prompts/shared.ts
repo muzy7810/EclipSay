@@ -1,4 +1,6 @@
 import type { PracticeMode } from "../../practice-session";
+import type { Language } from "../../i18n";
+import { getJsonTextInstruction } from "../../prompt-language";
 import { SCORING_DIMENSIONS } from "../schema";
 
 export const SCORING_SCALE = `
@@ -32,26 +34,27 @@ export const STABILITY_RULES = `
 6. 反馈必须引用或明确指向用户真正说过的内容，优先指出 1–2 个最影响分数的问题，不罗列大量细枝末节。
 7. 回答短不等于低分，回答长不等于高分；理由或例子的数量不是评分目标，是否足以完成当前任务才是关键。`;
 
-export function buildJsonInstructions(mode: PracticeMode) {
+export function buildJsonInstructions(mode: PracticeMode, language: Language) {
+  const copy = getJsonTextInstruction(language);
   const dimensions = SCORING_DIMENSIONS[mode].map((item) => ({
     key: item.key,
     name: item.name,
     score: 18,
     maxScore: 25,
-    diagnosis: "用一句话给出该维度最核心的结论。",
-    evidence: "用1—2句话引用用户实际回答中的证据，不要展开长篇分析。",
+    diagnosis: copy.diagnosis,
+    evidence: copy.evidence,
   }));
   return `
-只输出一个合法 JSON 对象，不要输出 Markdown、代码围栏或解释性文字。必须使用以下完全相同的数据结构：
+${copy.jsonOnly} 必须使用以下完全相同的数据结构：
 ${JSON.stringify({
     mode,
     totalScore: 72,
     dimensions,
-    summaryTitle: "本次表现的核心结论。",
-    summary: "用1—2句话解释核心结论，避免长段落。",
-    strength: "存在明确优势时概括1—2句；没有稳定优势时返回空字符串。",
-    mainProblem: "只指出当前最需要改进的一个问题，并用1—2句话解释。",
-    nextStep: "给出下一题可以马上执行的具体训练步骤。",
+    summaryTitle: copy.summaryTitle,
+    summary: copy.summary,
+    strength: copy.strength,
+    mainProblem: copy.mainProblem,
+    nextStep: copy.nextStep,
   }, null, 2)}
 
 以上 72 分只用于展示 JSON 结构，不是默认分数或建议分数。硬性要求：
