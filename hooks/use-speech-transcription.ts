@@ -1,322 +1,178 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { convertAudioBlobToWav, supportsAudioConversion } from "@/lib/audio-to-wav";
 
-type RecognitionResultLike = {
-  isFinal: boolean;
-  0?: { transcript: string };
-};
-
-type RecognitionEventLike = Event & {
-  resultIndex: number;
-  results: { length: number; [index: number]: RecognitionResultLike };
-};
-
-type RecognitionErrorEventLike = Event & { error: string; message?: string };
-
-type RecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: RecognitionEventLike) => void) | null;
-  onerror: ((event: RecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-};
-
-type RecognitionConstructor = new () => RecognitionLike;
-
-type RecognitionSession = {
-  cancelled: boolean;
-  stopRequested: boolean;
-  retryTimer: number | null;
-  consecutiveRetries: number;
-  startedAt: number;
+type TranscriptionResponse = {
+  transcript?: string;
+  error?: string;
+  retryable?: boolean;
+  requestId?: string;
 };
 
 const MAX_AUTOMATIC_RETRIES = 2;
-const RETRY_DELAYS_MS = [500, 1200];
+const RETRY_DELAYS_MS = [700, 1500];
+const REQUEST_TIMEOUT_MS = 55_000;
 
-function debugRecognition(message: string, details?: Record<string, unknown>) {
+function debugTranscription(message: string, details?: Record<string, unknown>) {
   if (process.env.NODE_ENV !== "production") {
-    console.info(`[speech-recognition] ${message}`, details ?? {});
+    console.info(`[speech-transcription] ${message}`, details ?? {});
   }
 }
 
-function getRecognitionConstructor() {
-  if (typeof window === "undefined") return undefined;
-  const speechWindow = window as typeof window & {
-    SpeechRecognition?: RecognitionConstructor;
-    webkitSpeechRecognition?: RecognitionConstructor;
-  };
-  return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+function wait(delayMs: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
 }
 
 export function useSpeechTranscription() {
-  const recognitionRef = useRef<RecognitionLike | null>(null);
-  const sessionRef = useRef<RecognitionSession | null>(null);
-  const finalTextRef = useRef("");
-  const interimTextRef = useRef("");
-  const listeningRef = useRef(false);
-  const [isSupported, setIsSupported] = useState(false);
-  const [isListening, setIsListening] = useState(false);
+  const activeControllerRef = useRef<AbortController | null>(null);
+  const sessionIdRef = useRef(0);
+  const [isSupported, setIsSupported] = useState(true);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
-  const [interimTranscript, setInterimTranscript] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
 
-  useEffect(() => setIsSupported(Boolean(getRecognitionConstructor())), []);
-
   const cancelCurrentSession = useCallback(() => {
-    const session = sessionRef.current;
-    if (session) {
-      session.cancelled = true;
-      if (session.retryTimer !== null) window.clearTimeout(session.retryTimer);
-    }
-    recognitionRef.current?.abort();
-    recognitionRef.current = null;
-    sessionRef.current = null;
-    listeningRef.current = false;
+    sessionIdRef.current += 1;
+    activeControllerRef.current?.abort();
+    activeControllerRef.current = null;
   }, []);
 
   const reset = useCallback(() => {
     cancelCurrentSession();
-    finalTextRef.current = "";
-    interimTextRef.current = "";
     setTranscript("");
-    setInterimTranscript("");
     setErrorMessage("");
     setStatusMessage("");
-    setIsListening(false);
+    setIsTranscribing(false);
   }, [cancelCurrentSession]);
 
-  const start = useCallback(() => {
-    const Recognition = getRecognitionConstructor();
-    if (!Recognition) {
-      setIsSupported(false);
-      setErrorMessage("当前浏览器不支持自动语音转文字，但仍可以录音和试听。");
+  const transcribe = useCallback(async (audio: Blob, recordingDurationMs?: number) => {
+    cancelCurrentSession();
+    const sessionId = sessionIdRef.current;
+    setTranscript("");
+    setErrorMessage("");
+    setStatusMessage("正在处理录音…");
+    setIsTranscribing(true);
+
+    if (!audio.size) {
+      setErrorMessage("录音文件生成失败，请重新录制。");
+      setStatusMessage("");
+      setIsTranscribing(false);
       return false;
     }
 
-    cancelCurrentSession();
-    finalTextRef.current = "";
-    interimTextRef.current = "";
-    setTranscript("");
-    setInterimTranscript("");
-    setErrorMessage("");
-    setStatusMessage("");
-
-    const session: RecognitionSession = {
-      cancelled: false,
-      stopRequested: false,
-      retryTimer: null,
-      consecutiveRetries: 0,
-      startedAt: Date.now(),
-    };
-    sessionRef.current = session;
-
-    const runRecognition = (isRetry: boolean) => {
-      if (session.cancelled || session.stopRequested) return;
-
-      const recognition = new Recognition();
-      const attemptStartedAt = Date.now();
-      let restartScheduled = false;
-      let terminalError = false;
-
-      const scheduleRestart = (delayMs: number) => {
-        if (restartScheduled || terminalError || session.cancelled || session.stopRequested) return;
-        restartScheduled = true;
-        session.retryTimer = window.setTimeout(() => {
-          session.retryTimer = null;
-          runRecognition(true);
-        }, delayMs);
-      };
-
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = "zh-CN";
-      recognition.onresult = (event) => {
-        session.consecutiveRetries = 0;
-        setStatusMessage("");
-        setErrorMessage("");
-        let interim = "";
-        for (let index = event.resultIndex; index < event.results.length; index += 1) {
-          const result = event.results[index];
-          const phrase = result[0]?.transcript ?? "";
-          if (result.isFinal) {
-            finalTextRef.current += phrase;
-            setTranscript(finalTextRef.current.trim());
-          } else {
-            interim += phrase;
-          }
-        }
-        interimTextRef.current = interim.trim();
-        setInterimTranscript(interim.trim());
-      };
-      recognition.onerror = (event) => {
-        debugRecognition("recognition error", {
-          error: event.error,
-          detail: event.message || "",
-          elapsedMs: Date.now() - attemptStartedAt,
-          recordingElapsedMs: Date.now() - session.startedAt,
-          httpStatus: "unavailable: browser-managed speech service",
-        });
-
-        if (event.error === "aborted" || event.error === "no-speech") return;
-
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          terminalError = true;
-          setStatusMessage("");
-          setErrorMessage("语音识别权限未开启，请检查浏览器的麦克风权限。录音仍会保留。");
-          return;
-        }
-        if (event.error === "audio-capture") {
-          terminalError = true;
-          setStatusMessage("");
-          setErrorMessage("语音识别没有获取到音频输入，但录音仍会保留，请检查麦克风设备。");
-          return;
-        }
-
-        if (session.consecutiveRetries < MAX_AUTOMATIC_RETRIES) {
-          const retryIndex = session.consecutiveRetries;
-          session.consecutiveRetries += 1;
-          setErrorMessage("");
-          setStatusMessage(`语音识别请求失败，正在重试…（${session.consecutiveRetries}/${MAX_AUTOMATIC_RETRIES}）`);
-          scheduleRestart(RETRY_DELAYS_MS[retryIndex] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
-          return;
-        }
-
-        terminalError = true;
-        setStatusMessage("");
-        setErrorMessage(event.error === "network"
-          ? "网络异常，自动重试后仍未恢复。录音已保留，你可以试听、重新录制或手动补充文字。"
-          : "语音识别服务暂时不可用。录音已保留，你可以试听、重新录制或手动补充文字。");
-      };
-      recognition.onend = () => {
-        listeningRef.current = false;
-        setIsListening(false);
-        debugRecognition("recognition request ended", {
-          requestDurationMs: Date.now() - attemptStartedAt,
-          recordingElapsedMs: Date.now() - session.startedAt,
-          retry: isRetry,
-          terminalError,
-          stopRequested: session.stopRequested,
-        });
-        if (!terminalError && !restartScheduled && !session.cancelled && !session.stopRequested) {
-          // Browser speech sessions may end during a long answer even in continuous mode.
-          // Reconnect without discarding the transcript accumulated so far.
-          scheduleRestart(200);
-        }
-      };
-      recognitionRef.current = recognition;
-
-      try {
-        debugRecognition("recognition request started", {
-          startedAt: new Date(attemptStartedAt).toISOString(),
-          retry: isRetry,
-          retryNumber: session.consecutiveRetries,
-          transport: "browser-managed",
-        });
-        recognition.start();
-        listeningRef.current = true;
-        setIsSupported(true);
-        setIsListening(true);
-      } catch (error) {
-        debugRecognition("recognition start failed", {
-          error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-          recordingElapsedMs: Date.now() - session.startedAt,
-        });
-        if (session.consecutiveRetries < MAX_AUTOMATIC_RETRIES) {
-          const retryIndex = session.consecutiveRetries;
-          session.consecutiveRetries += 1;
-          setStatusMessage(`语音识别没有成功启动，正在重试…（${session.consecutiveRetries}/${MAX_AUTOMATIC_RETRIES}）`);
-          scheduleRestart(RETRY_DELAYS_MS[retryIndex] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
-        } else {
-          terminalError = true;
-          setStatusMessage("");
-          setErrorMessage("语音识别服务暂时不可用。录音已保留，你可以试听、重新录制或手动补充文字。");
-        }
-      }
-    };
-
-    runRecognition(false);
-    return true;
-  }, [cancelCurrentSession]);
-
-  const stop = useCallback(() => new Promise<void>((resolve) => {
-    const session = sessionRef.current;
-    const recognition = recognitionRef.current;
-    if (session) {
-      session.stopRequested = true;
-      if (session.retryTimer !== null) {
-        window.clearTimeout(session.retryTimer);
-        session.retryTimer = null;
-      }
-    }
-
-    const finish = () => {
-      const completedText = `${finalTextRef.current.trim()} ${interimTextRef.current.trim()}`.trim();
-      if (completedText) {
-        finalTextRef.current = completedText;
-        setTranscript(completedText);
-      }
-      interimTextRef.current = "";
-      setInterimTranscript("");
+    if (!supportsAudioConversion()) {
+      setIsSupported(false);
+      setErrorMessage("当前浏览器无法处理这段录音。录音已保留，你可以试听或重新录制。");
       setStatusMessage("");
-      listeningRef.current = false;
-      setIsListening(false);
-      if (session) session.cancelled = true;
-      recognitionRef.current = null;
-      sessionRef.current = null;
-      resolve();
-    };
-
-    if (!recognition || !listeningRef.current) {
-      finish();
-      return;
+      setIsTranscribing(false);
+      return false;
     }
 
-    let settled = false;
-    const settleOnce = () => {
-      if (settled) return;
-      settled = true;
-      finish();
-    };
-    const previousOnEnd = recognition.onend;
-    recognition.onend = () => {
-      previousOnEnd?.();
-      settleOnce();
-    };
+    let wav: Blob;
     try {
-      recognition.stop();
-      window.setTimeout(settleOnce, 1500);
+      debugTranscription("audio conversion started", {
+        recordingDurationMs,
+        originalSizeBytes: audio.size,
+        originalMimeType: audio.type || "unknown",
+      });
+      wav = await convertAudioBlobToWav(audio);
+      debugTranscription("audio conversion completed", {
+        convertedSizeBytes: wav.size,
+        convertedMimeType: wav.type,
+      });
     } catch (error) {
-      debugRecognition("recognition stop failed", {
+      debugTranscription("audio conversion failed", {
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
       });
-      settleOnce();
+      if (sessionId !== sessionIdRef.current) return false;
+      setErrorMessage("录音文件处理失败，请重新录制。原录音仍然保留，可以继续试听。");
+      setStatusMessage("");
+      setIsTranscribing(false);
+      return false;
     }
-  }), []);
 
-  const updateTranscript = useCallback((value: string) => {
-    finalTextRef.current = value;
-    setTranscript(value);
-  }, []);
+    for (let attempt = 0; attempt <= MAX_AUTOMATIC_RETRIES; attempt += 1) {
+      if (sessionId !== sessionIdRef.current) return false;
+      if (attempt > 0) {
+        setStatusMessage(`语音识别请求失败，正在重新识别…（${attempt}/${MAX_AUTOMATIC_RETRIES}）`);
+        await wait(RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+      } else {
+        setStatusMessage("正在识别语音…");
+      }
+
+      const controller = new AbortController();
+      activeControllerRef.current = controller;
+      const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const requestStartedAt = Date.now();
+      try {
+        const formData = new FormData();
+        formData.append("audio", wav, "answer.wav");
+        if (recordingDurationMs !== undefined) formData.append("recordingDurationMs", String(recordingDurationMs));
+        debugTranscription("request started", {
+          attempt: attempt + 1,
+          recordingDurationMs,
+          audioSizeBytes: wav.size,
+          mimeType: wav.type,
+          startedAt: new Date(requestStartedAt).toISOString(),
+        });
+        const response = await fetch("/api/transcription", { method: "POST", body: formData, signal: controller.signal });
+        const result = await response.json().catch(() => ({ error: "语音识别服务返回了无法解析的结果。" })) as TranscriptionResponse;
+        debugTranscription("request completed", {
+          attempt: attempt + 1,
+          elapsedMs: Date.now() - requestStartedAt,
+          httpStatus: response.status,
+          requestId: result.requestId,
+          error: result.error,
+        });
+        if (!response.ok || !result.transcript?.trim()) {
+          const error = new Error(result.error || "语音识别没有返回文字。") as Error & { retryable?: boolean };
+          error.retryable = Boolean(result.retryable) || response.status >= 500;
+          throw error;
+        }
+        if (sessionId !== sessionIdRef.current) return false;
+        setTranscript(result.transcript.trim());
+        setErrorMessage("");
+        setStatusMessage("");
+        setIsTranscribing(false);
+        activeControllerRef.current = null;
+        return true;
+      } catch (error) {
+        const isTimeout = error instanceof DOMException && error.name === "AbortError";
+        const retryable = isTimeout || error instanceof TypeError || !(error instanceof Error) || Boolean((error as Error & { retryable?: boolean }).retryable);
+        const detail = isTimeout ? "request timeout" : error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+        debugTranscription("request failed", {
+          attempt: attempt + 1,
+          elapsedMs: Date.now() - requestStartedAt,
+          retryable,
+          error: detail,
+        });
+        if (sessionId !== sessionIdRef.current) return false;
+        if (retryable && attempt < MAX_AUTOMATIC_RETRIES) continue;
+        const friendlyError = isTimeout
+          ? "语音识别请求超时，自动重试后仍未恢复。录音已保留，你可以稍后重新识别。"
+          : error instanceof Error && error.message
+            ? error.message
+            : "语音识别服务暂时不可用。录音已保留，你可以稍后重新识别。";
+        setErrorMessage(friendlyError);
+        setStatusMessage("");
+        setIsTranscribing(false);
+        activeControllerRef.current = null;
+        return false;
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    setStatusMessage("");
+    setIsTranscribing(false);
+    return false;
+  }, [cancelCurrentSession]);
+
+  const updateTranscript = useCallback((value: string) => setTranscript(value), []);
 
   useEffect(() => () => cancelCurrentSession(), [cancelCurrentSession]);
 
-  return {
-    isSupported,
-    isListening,
-    transcript,
-    interimTranscript,
-    errorMessage,
-    statusMessage,
-    setTranscript: updateTranscript,
-    start,
-    stop,
-    reset,
-  };
+  return { isSupported, isTranscribing, transcript, errorMessage, statusMessage, setTranscript: updateTranscript, transcribe, reset };
 }

@@ -18,15 +18,14 @@ export default function PracticePage() {
   const [aiError, setAiError] = useState("");
   const recordingStartPendingRef = useRef(false);
   const automaticStartAttemptedRef = useRef(false);
-  const { audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
+  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder();
   const {
     errorMessage: transcriptionError,
     isSupported: transcriptionSupported,
     reset: resetTranscription,
     setTranscript,
-    start: startTranscription,
     statusMessage: transcriptionStatus,
-    stop: stopTranscription,
+    transcribe,
     transcript,
   } = useSpeechTranscription();
   const modeConfig = getModeConfig(session?.mode ?? "impromptu");
@@ -48,13 +47,12 @@ export default function PracticePage() {
     try {
       const started = await start();
       if (started) {
-        startTranscription();
         setStage("recording");
       }
     } finally {
       recordingStartPendingRef.current = false;
     }
-  }, [start, startTranscription]);
+  }, [start]);
 
   useEffect(() => {
     if (stage !== "preparing") return;
@@ -86,11 +84,20 @@ export default function PracticePage() {
 
   async function stopRecording() {
     setStage("transcribing");
-    const [recordingResult] = await Promise.allSettled([stop(), stopTranscription()]);
-    const recording = recordingResult.status === "fulfilled" ? recordingResult.value : null;
+    const recording = await stop().catch(() => null);
     if (!recording?.size) {
-      setRecordingWarning("这次没有生成可播放的录音。你仍可以检查转写文字、手动补充，或重新录制。");
+      setRecordingWarning("这次没有生成可播放的录音，请重新录制。");
+      setStage("recorded");
+      return;
     }
+    await transcribe(recording, recordingSeconds * 1000);
+    setStage("recorded");
+  }
+
+  async function retryTranscription() {
+    if (!audioBlob?.size) return;
+    setStage("transcribing");
+    await transcribe(audioBlob, recordingSeconds * 1000);
     setStage("recorded");
   }
 
@@ -213,15 +220,13 @@ export default function PracticePage() {
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-[#1428e6] text-white shadow-[0_22px_65px_rgba(20,40,230,.30)]"><span className="absolute inset-0 animate-ping rounded-full bg-blue-400/25" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
               <p className="mt-2 text-sm text-slate-500">正在录音 · 结束回答后显示转写结果</p>
-              {transcriptionStatus && <p className="mx-auto mt-3 max-w-md rounded-2xl border border-blue-100 bg-blue-50 px-4 py-2 text-sm leading-6 text-blue-700">{transcriptionStatus}</p>}
-              {transcriptionError && <p className="mx-auto mt-3 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm leading-6 text-amber-800">{transcriptionError}</p>}
               <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />结束回答</Button>
             </div>}
 
             {stage === "transcribing" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]"><LoaderCircle className="size-10 animate-spin text-blue-600" /></div>
               <p className="mt-6 text-base font-semibold text-slate-950">正在生成转写结果</p>
-              <p className="mt-2 text-sm text-slate-500">录音已经结束，请稍候…</p>
+              <p className="mt-2 text-sm text-slate-500">{transcriptionStatus || "录音已经结束，请稍候…"}</p>
             </div>}
 
             {stage === "recorded" && <div className="mt-12">
@@ -233,12 +238,13 @@ export default function PracticePage() {
                 {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>当前浏览器无法播放这段录音。</audio>}
                 {!audioUrl && recordingWarning && <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{recordingWarning}</p>}
                 <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">语音转文字</label>
-                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? "没有识别到文字时，可以在这里手动补充。" : "当前浏览器不支持自动识别，可以在这里手动输入。"} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100" />
+                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? "没有识别到文字时，可以在这里手动补充。" : "当前浏览器无法处理录音，可以在这里手动输入。"} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100" />
                 {transcriptionError && <p className="mt-3 text-sm leading-6 text-amber-700">{transcriptionError}</p>}
-                <p className="mt-3 text-xs leading-5 text-slate-400">录音只保存在当前页面；自动识别由浏览器的语音服务处理。</p>
+                <p className="mt-3 text-xs leading-5 text-slate-400">录音保留在当前页面供试听；自动识别时会将录音发送给腾讯云语音识别服务。</p>
               </div>
               <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
                 <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />重新录制</Button>
+                {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><WandSparkles />重新识别</Button> : null}
                 <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-[#1428e6] px-7 hover:bg-[#1021bf]"><Check />确认文字并继续</Button>
               </div>
               <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.round < session.followUpCount ? "确认后，AI 会结合完整对话生成下一次追问" : "本轮文字会保存为你的真实回答" : "请重新录制，或在转写框中补充文字后继续"}</p>
