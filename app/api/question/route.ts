@@ -3,7 +3,7 @@ import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
 
-type QuestionRequest = { mode?: PracticeMode; language?: Language };
+type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
 type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string; type?: string } };
 
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
   }
 
   const language: Language = body.language === "en" ? "en" : "zh";
-  const difficulty = chooseDifficulty();
+  const difficulty = body.difficulty && (body.difficulty === "简单" || body.difficulty === "普通" || body.difficulty === "困难") ? body.difficulty : chooseDifficulty();
   const difficultyPrompt = body.mode === "defense" ? INTERVIEW_DIFFICULTY_PROMPTS[difficulty] : DIFFICULTY_PROMPTS[difficulty];
   const apiKey = env.DEEPSEEK_API_KEY;
   if (!apiKey) return Response.json({ error: "AI 题目生成服务尚未连接。" }, { status: 503 });

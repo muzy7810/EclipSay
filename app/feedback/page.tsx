@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, LoaderCircle, MessageSquareQuote, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/components/language-provider";
-import { getModeCopy, getScoringNames, getUi, type Language } from "@/lib/i18n";
+import { getModeCopy, getScoringNames, getUi } from "@/lib/i18n";
 import { createSession, loadSession, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 import { validateScoringResult, type ScoringResult } from "@/lib/scoring/schema";
 
@@ -19,17 +19,15 @@ export default function FeedbackPage() {
   const [result, setResult] = useState<ScoringResult | null>(null);
   const [scoreState, setScoreState] = useState<ScoreState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
-  const { language, feedbackLanguage, setFeedbackLanguage } = useLanguage();
+  const { language } = useLanguage();
   const requestInFlight = useRef(false);
-  const baseResultRef = useRef<ScoringResult | null>(null);
-  const baseLanguageRef = useRef<Language>("zh");
-  const translationCacheRef = useRef<Partial<Record<Language, ScoringResult>>>({});
 
   const trainingLanguage = session?.language === "en" ? "en" : language;
-  const t = getUi(trainingLanguage);
-  const dimensionNames = session ? getScoringNames(session.mode, trainingLanguage) : [];
+  const brandTitle = getUi(trainingLanguage).brandTitle;
+  const t = getUi("zh");
+  const dimensionNames = session ? getScoringNames(session.mode, "zh") : [];
 
-  const generateScore = useCallback(async (current: PracticeSession, targetLanguage: Language) => {
+  const generateScore = useCallback(async (current: PracticeSession) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
     setScoreState("loading");
@@ -42,7 +40,7 @@ export default function FeedbackPage() {
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
-          feedbackLanguage: targetLanguage,
+          feedbackLanguage: "zh",
           turns: current.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
         }),
       });
@@ -50,9 +48,6 @@ export default function FeedbackPage() {
       if (!response.ok || !payload.result) throw new Error(payload.error || t.feedback.errorTitle);
 
       const parsed = validateScoringResult(payload.result, current.mode);
-      baseResultRef.current = parsed;
-      baseLanguageRef.current = targetLanguage;
-      translationCacheRef.current = { [targetLanguage]: parsed };
       window.sessionStorage.setItem(scoreStorageKey(current.id), JSON.stringify(parsed));
       setResult(parsed);
       setScoreState("ready");
@@ -72,17 +67,12 @@ export default function FeedbackPage() {
       return;
     }
     setSession(current);
-    const defaultLanguage = current.language === "en" ? "en" : "zh";
-    setFeedbackLanguage(defaultLanguage);
 
     const key = scoreStorageKey(current.id);
     const cached = window.sessionStorage.getItem(key);
     if (cached) {
       try {
         const parsed = validateScoringResult(JSON.parse(cached), current.mode);
-        baseResultRef.current = parsed;
-        baseLanguageRef.current = defaultLanguage;
-        translationCacheRef.current = { [defaultLanguage]: parsed };
         setResult(parsed);
         setScoreState("ready");
         return;
@@ -90,33 +80,8 @@ export default function FeedbackPage() {
         window.sessionStorage.removeItem(key);
       }
     }
-    void generateScore(current, defaultLanguage);
-  }, [generateScore, setFeedbackLanguage]);
-
-  async function switchFeedbackLanguage(target: Language) {
-    if (!session || scoreState !== "ready" || !baseResultRef.current) return;
-    if (target === feedbackLanguage) return;
-    setFeedbackLanguage(target);
-    const cachedTranslation = translationCacheRef.current[target];
-    if (cachedTranslation) {
-      setResult(cachedTranslation);
-      return;
-    }
-    try {
-      const response = await fetch("/api/scoring/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ result: baseResultRef.current, targetLanguage: target }),
-      });
-      const payload = await response.json().catch(() => ({})) as { result?: unknown; error?: string };
-      if (!response.ok || !payload.result) throw new Error(payload.error || "Could not localize feedback.");
-      const translated = validateScoringResult(payload.result, session.mode);
-      translationCacheRef.current = { ...translationCacheRef.current, [target]: translated };
-      setResult(translated);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Could not localize feedback.");
-    }
-  }
+    void generateScore(current);
+  }, [generateScore]);
 
   async function restart() {
     if (!session) return;
@@ -144,7 +109,7 @@ export default function FeedbackPage() {
         <div className="mx-auto grid size-20 place-items-center rounded-3xl bg-amber-50"><AlertCircle className="size-9 text-amber-600" /></div>
         <h1 className="mt-6 text-xl font-semibold text-slate-950">{t.feedback.errorTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-500">{errorMessage || t.feedback.errorTitle}</p>
-        <Button onClick={() => void generateScore(session, feedbackLanguage)} size="lg" className="mt-7 h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90"><RotateCcw />{t.feedback.regenerate}</Button>
+        <Button onClick={() => void generateScore(session)} size="lg" className="mt-7 h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90"><RotateCcw />{t.feedback.regenerate}</Button>
         <p className="mt-4 text-xs text-slate-400">{t.feedback.keepAnswer}</p>
       </div>
     </main>;
@@ -156,15 +121,9 @@ export default function FeedbackPage() {
         <header className="flex items-center justify-between gap-4">
           <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
             <span className="grid size-10 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">E</span>
-            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">{t.brandTitle}</span>
+            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">{brandTitle}</span>
           </a>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-white p-0.5 text-xs font-medium">
-              <button type="button" onClick={() => void switchFeedbackLanguage("zh")} className={`rounded-full px-2.5 py-1 transition-colors ${feedbackLanguage === "zh" ? "bg-primary text-primary-foreground" : "text-slate-500 hover:text-slate-800"}`}>中文</button>
-              <button type="button" onClick={() => void switchFeedbackLanguage("en")} className={`rounded-full px-2.5 py-1 transition-colors ${feedbackLanguage === "en" ? "bg-primary text-primary-foreground" : "text-slate-500 hover:text-slate-800"}`}>EN</button>
-            </div>
-            <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">{t.feedback.completed}</span>
-          </div>
+          <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">{t.feedback.completed}</span>
         </header>
 
         <div className="mt-10 space-y-6">

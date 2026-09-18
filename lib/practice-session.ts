@@ -1,4 +1,5 @@
 import type { Language } from "./i18n";
+import { CONCEPT_BANK_EN, CONCEPT_BANK_ZH } from "./concept-bank";
 export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
@@ -235,7 +236,9 @@ function readRecentQuestions(): Partial<Record<PracticeMode, string[]>> {
 }
 
 export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty, language: Language = "zh"): PracticeQuestion {
-  const bank = language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
+  const bank = mode === "concept"
+    ? language === "en" ? CONCEPT_BANK_EN : CONCEPT_BANK_ZH
+    : language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
   const pool = bank.filter((question) => question.difficulty === difficulty);
   const history = readRecentQuestions();
   const recent = history[mode] ?? [];
@@ -256,11 +259,11 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
   return "困难";
 }
 
-export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh"): Promise<GeneratedQuestion> {
+export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode, language }),
+    body: JSON.stringify({ mode, language, difficulty }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
   if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== language)) {
@@ -269,8 +272,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, language: Lan
   return payload as GeneratedQuestion;
 }
 
-function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh"): GeneratedQuestion {
-  const difficulty = chooseRandomDifficulty();
+function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty: QuestionDifficulty = chooseRandomDifficulty()): GeneratedQuestion {
   const question = drawMainQuestion(mode, difficulty, language);
   return { mode, difficulty, question: question.text, context: question.context, topic: question.topic, language };
 }
@@ -293,7 +295,7 @@ export function createSession(mode: PracticeMode, generated?: GeneratedQuestion,
 }
 
 export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
-  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh");
+  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh", session.difficulty);
   return {
     ...session,
     language: session.language ?? "zh",

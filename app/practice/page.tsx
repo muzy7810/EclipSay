@@ -116,7 +116,7 @@ export default function PracticePage() {
 
   async function changeMainQuestion() {
     if (!session || session.round !== 0) return;
-    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage).catch(() => undefined);
+    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch(() => undefined);
     const next = replaceMainQuestion(session, generated);
     saveSession(next);
     setSession(next);
