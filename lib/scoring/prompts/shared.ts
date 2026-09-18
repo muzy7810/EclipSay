@@ -38,7 +38,8 @@ export function buildJsonInstructions(mode: PracticeMode) {
     name: item.name,
     score: 18,
     maxScore: 25,
-    feedback: "结合用户真实回答给出具体反馈。",
+    diagnosis: "用一句话给出该维度最核心的结论。",
+    evidence: "用1—2句话引用用户实际回答中的证据，不要展开长篇分析。",
   }));
   return `
 只输出一个合法 JSON 对象，不要输出 Markdown、代码围栏或解释性文字。必须使用以下完全相同的数据结构：
@@ -46,15 +47,19 @@ ${JSON.stringify({
     mode,
     totalScore: 72,
     dimensions,
-    strength: "结合用户真实回答指出本次最明确的优势。",
-    mainProblem: "结合用户真实回答指出最需要改进的问题。",
-    nextStep: "给出下一次可以直接执行的一个训练动作。",
-    summary: "综合本轮主回答和全部追问，给出具体总结。",
+    summaryTitle: "本次表现的核心结论。",
+    summary: "用1—2句话解释核心结论，避免长段落。",
+    strength: "存在明确优势时概括1—2句；没有稳定优势时返回空字符串。",
+    mainProblem: "只指出当前最需要改进的一个问题，并用1—2句话解释。",
+    nextStep: "给出下一题可以马上执行的具体训练步骤。",
   }, null, 2)}
 
 以上 72 分只用于展示 JSON 结构，不是默认分数或建议分数。硬性要求：
-1. JSON 顶层字段必须且只能是 mode、totalScore、dimensions、strength、mainProblem、nextStep、summary；不得添加 type、result、score 等包装字段。
-2. dimensions 中每一项必须且只能包含 key、name、score、maxScore、feedback。
+1. JSON 顶层字段必须且只能是 mode、totalScore、dimensions、summaryTitle、summary、strength、mainProblem、nextStep；不得添加 type、result、score 等包装字段。
+2. dimensions 中每一项必须且只能包含 key、name、score、maxScore、diagnosis、evidence。
 3. 四项 score 都必须是 0–25 的整数；maxScore 必须为 25；totalScore 必须严格等于四项 score 之和。
-4. 所有字段都必须存在，不得省略 summary 或任何其他字段。`;
+4. diagnosis 只能是一句话；evidence 只保留1—2句最关键的用户表现，不要复述整段回答。
+5. summaryTitle 和 summary 必须简短清晰：先给结论，再给简短解释；不要堆叠多个问题。
+6. strength 只有在用户确实表现出稳定优势时才填写，否则必须返回空字符串 ""。mainProblem 只保留一个最重要问题；nextStep 必须是具体、可执行的训练动作。
+7. 所有字段都必须存在，不得省略 strength、summary 或任何其他字段。`;
 }

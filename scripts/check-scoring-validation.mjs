@@ -7,18 +7,20 @@ try {
     mode: "impromptu",
     totalScore: 60,
     dimensions: [
-      { key: "clarity", name: "观点明确度", score: 15, maxScore: 25, feedback: "能够回应主问题，但核心立场出现得比较晚。" },
-      { key: "structure", name: "结构清晰度", score: 15, maxScore: 25, feedback: "回答存在基本顺序，但两个理由之间衔接较弱。" },
-      { key: "evidence", name: "论据充分度", score: 15, maxScore: 25, feedback: "提供了一个例子，但没有继续解释因果关系。" },
-      { key: "followup", name: "追问应对能力", score: 15, maxScore: 25, feedback: "能够回答追问，但新增信息仍然比较有限。" },
+      { key: "clarity", name: "观点明确度", score: 15, maxScore: 25, diagnosis: "核心立场出现较晚。", evidence: "主回答后半段才说明自己的判断，前两轮追问后立场才逐渐清楚。" },
+      { key: "structure", name: "结构清晰度", score: 15, maxScore: 25, diagnosis: "基本顺序清楚，但衔接较弱。", evidence: "回答能按理由展开，但两个理由之间缺少过渡，听者需要自行连接。" },
+      { key: "evidence", name: "论据充分度", score: 15, maxScore: 25, diagnosis: "例子有了，但因果关系没说透。", evidence: "用户提供了一个具体例子，但没有继续解释这个例子为什么能支持当前观点。" },
+      { key: "followup", name: "追问应对能力", score: 15, maxScore: 25, diagnosis: "能回应追问，但新增信息有限。", evidence: "两次追问都直接回答，但多数内容是在重复主回答，没有补充新的角度或细节。" },
     ],
+    summaryTitle: "观点出现较晚，论证信息增量不足。",
+    summary: "回答能够完成基本表达，但核心立场和论据展开仍不够稳定。",
     strength: "主回答能够围绕问题给出立场，没有明显偏离主题。",
     mainProblem: "论据展开不足，几轮回答重复了相近结论。",
     nextStep: "下一次每提出一个理由，都补充一个具体例子和一句因果解释。",
-    summary: "本轮表达基本完成任务，但结构和论据仍停留在合格水平，需要提高信息增量。",
   };
 
   validateScoringResult(valid, "impromptu");
+  validateScoringResult({ ...valid, strength: "" }, "impromptu");
   parseScoringText(`说明文字\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``, "impromptu");
 
   const repaired = validateScoringResult({ ...valid, totalScore: 99 }, "impromptu");
@@ -26,7 +28,7 @@ try {
 
   const mustFail = [
     () => parseScoringText("not json", "impromptu"),
-    () => validateScoringResult({ ...valid, summary: undefined }, "impromptu"),
+    () => validateScoringResult({ ...valid, summaryTitle: undefined }, "impromptu"),
     () => validateScoringResult({ ...valid, dimensions: valid.dimensions.map((item, index) => index === 0 ? { ...item, score: 26 } : item) }, "impromptu"),
     () => validateScoringResult(valid, "concept"),
   ];

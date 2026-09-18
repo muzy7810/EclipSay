@@ -52,6 +52,12 @@ function validate(result, expectedMode) {
   const sum = result.dimensions.reduce((value, item) => value + item.score, 0);
   if (sum !== result.totalScore) throw new Error("总分与维度得分不一致。");
   if (result.dimensions.some((item) => !Number.isInteger(item.score) || item.score < 0 || item.score > 25 || item.maxScore !== 25)) throw new Error("维度分数越界。");
+  if (result.dimensions.some((item) => typeof item.diagnosis !== "string" || !item.diagnosis.trim() || typeof item.evidence !== "string" || !item.evidence.trim())) throw new Error("维度诊断字段不完整。");
+  if (typeof result.summaryTitle !== "string" || !result.summaryTitle.trim()) throw new Error("综合点评标题缺失。");
+  if (typeof result.summary !== "string" || !result.summary.trim()) throw new Error("综合点评内容缺失。");
+  if (typeof result.strength !== "string") throw new Error("优势字段类型错误。");
+  if (typeof result.mainProblem !== "string" || !result.mainProblem.trim()) throw new Error("主要问题缺失。");
+  if (typeof result.nextStep !== "string" || !result.nextStep.trim()) throw new Error("训练建议缺失。");
 }
 
 async function score(scenario) {

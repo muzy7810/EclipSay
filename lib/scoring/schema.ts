@@ -27,17 +27,19 @@ const dimensionSchema = z.object({
   name: z.string().min(1).max(40),
   score: z.number().int().min(0).max(25),
   maxScore: z.literal(25),
-  feedback: z.string().trim().min(8).max(300),
+  diagnosis: z.string().trim().min(4).max(80),
+  evidence: z.string().trim().min(8).max(220),
 }).strict();
 
 export const scoringResultSchema = z.object({
   mode: z.enum(["impromptu", "concept", "defense"]),
   totalScore: z.number().int().min(0).max(100),
   dimensions: z.array(dimensionSchema).length(4),
-  strength: z.string().trim().min(8).max(500),
-  mainProblem: z.string().trim().min(8).max(500),
+  summaryTitle: z.string().trim().min(4).max(80),
+  summary: z.string().trim().min(12).max(300),
+  strength: z.string().trim().max(300),
+  mainProblem: z.string().trim().min(8).max(300),
   nextStep: z.string().trim().min(8).max(500),
-  summary: z.string().trim().min(12).max(800),
 }).strict();
 
 export type ScoringResult = z.infer<typeof scoringResultSchema>;
