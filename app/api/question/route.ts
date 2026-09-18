@@ -8,7 +8,7 @@ type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string;
 const MODE_PROMPTS: Record<PracticeMode, string> = {
   impromptu: "生成一个适合即兴表达的开放问题。主题范围要广，重点是让用户快速形成观点并给出理由。不要生成知识问答题。",
   concept: "选择一个适合费曼式表达训练的概念或术语，让用户用自己的语言解释。概念可来自商业、科技、经济、社会科学或日常认知。只把概念本身作为 question。",
-  defense: "生成一道通用求职面试题，覆盖自我介绍、经历深挖、行为面试、情景面试、岗位理解等范围。问题和追问必须允许用户使用校园、实习、兼职或项目经历回答，不默认用户有全职工作经验。不得生成非求职面试类的学术、竞赛、创业或复杂项目汇报场景，不要求用户虚构复杂背景，也不要求算法、编程、金融、法律等专业知识。context 写简短面试场景，question 写面试官问题。",
+  defense: "生成一道通用求职面试主问题。系统完全不知道用户的简历、实习、项目、社团、比赛、获奖或工作经历，因此题目必须对任何真实背景都可回答，不得预设用户拥有某段经历、职责、成果或动机。允许用户从自己的学习、课程项目、社团、学生工作、实习、兼职、个人项目等真实经历中自行选择素材。问题要像真实面试官，不要做成泛泛的“谈谈你的看法”。优先覆盖自我介绍、经历说明、动机、行为经历、问题解决、团队合作、学习能力、沟通能力、职业选择。每次只生成一个核心问题，不得同时堆叠多个问题。context 写简短面试场景，question 只写一个面试官问题。",
 };
 
 const DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
@@ -18,9 +18,9 @@ const DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
 };
 
 const INTERVIEW_DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
-  简单: "使用常规求职面试问题，聚焦自我介绍、校园经历、优势、动机或学习能力；不要求专业知识，不预设复杂项目。",
-  普通: "使用常见行为面试或情景面试问题，要求用户结合真实经历说明背景、行动和结果；不要求专业知识或虚构项目。",
-  困难: "主问题仍是常见求职面试问题，但可以要求用户面对更直接的质疑、权衡或结果追问；不要变成算法、编程、金融、法律等专业考试。",
+  简单: "使用常见、直接、开放且任何背景都可回答的面试问题，以经历复述、自我介绍、基本动机或学习能力为主。不得预设某种经历、行业、岗位或成果；一次只问一个核心问题。",
+  普通: "让用户自行选择一段真实经历，说明背景、行动和结果，或解释决策、个人贡献和职业选择。不得预设具体经历或成果；一次只问一个核心问题。",
+  困难: "仍使用常见且可回答的面试问题，但要求更明确的个人贡献、结果衡量、取舍或反思。困难来自回答深度和追问压力，不来自虚构复杂经历或专业考试；一次只问一个核心问题。",
 };
 
 function chooseDifficulty(randomValue = Math.random()): QuestionDifficulty {
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     `模式要求：${MODE_PROMPTS[body.mode]}`,
     `难度要求：${difficultyPrompt}`,
     "生成一道新的中文训练题，不要解释评分标准。",
-    "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景。",
+    "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
   ].join("\n");
 
   try {

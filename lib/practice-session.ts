@@ -88,8 +88,8 @@ export const MODES: ModeConfig[] = [
     followUpCount: 5,
     preparationHint: "先梳理真实经历中的背景、行动和结果，再组织回答",
     answerLabel: "开始回答",
-    conversationStyle: "像真实面试官，紧扣候选人的经历、行动、结果和个人贡献连续追问。",
-    questionGenerationPrompt: "生成一个通用求职面试问题，聚焦真实经历、行为面试、岗位理解和个人能力。",
+    conversationStyle: "像真实面试官，只根据候选人上一轮明确说过的信息追问，不虚构经历、职责或结果。",
+    questionGenerationPrompt: "生成不预设任何简历和经历的通用面试主问题，让用户从真实学习、项目、社团或实习经历中自行选择素材。",
     feedbackPrompt: "分析回答质量、结构与逻辑、可信度与个人贡献、追问应对。",
   },
 ];
@@ -288,10 +288,10 @@ export function createFollowUp(session: PracticeSession): string {
     ],
     defense: [
       (value) => `你刚才提到${value}。当时你具体采取了哪些行动？最后结果如何？`,
-      () => "这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？",
-      () => "如果当时你的方案没有被采纳，你会怎么调整？",
-      () => "回顾这次经历，你认为最关键的一次判断是什么？依据是什么？",
-      () => "如果重新经历一次，你会改变哪一个具体做法？为什么？",
+      (value) => `你刚才提到${value}。这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？`,
+      (value) => `回到你刚才提到的${value}，当时为什么选择这种处理方式？还有别的选择吗？`,
+      (value) => `你刚才提到${value}。如果当时关键条件发生变化，你会如何调整？`,
+      () => "回看这次经历，你认为最需要改进的一个具体做法是什么？为什么？",
     ],
   };
   return templates[session.mode][index](excerpt);
