@@ -154,6 +154,7 @@ const UI = {
       openingInterview: "面试问题",
       openingMain: "主问题",
       followUpLabel: (round: number) => `追问 ${round}`,
+      prepareFollowUp: "准备回答这个追问",
       difficultyBadge: (label: string) => `${label}难度`,
     },
     feedback: {
@@ -252,6 +253,7 @@ const UI = {
       openingInterview: "Interview question",
       openingMain: "Main question",
       followUpLabel: (round: number) => `Follow-up ${round}`,
+      prepareFollowUp: "Prepare your response.",
       difficultyBadge: (label: string) => label,
     },
     feedback: {

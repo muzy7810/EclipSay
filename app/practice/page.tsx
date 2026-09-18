@@ -63,7 +63,8 @@ export default function PracticePage() {
 
   useEffect(() => {
     if (stage !== "preparing") return;
-    if (modeConfig.preparationType !== "timed") return;
+    const isFollowUp = (session?.round ?? 0) > 0;
+    if (!isFollowUp && modeConfig.preparationType !== "timed") return;
     if (seconds <= 0) {
       if (!automaticStartAttemptedRef.current) {
         automaticStartAttemptedRef.current = true;
@@ -73,7 +74,7 @@ export default function PracticePage() {
     }
     const timer = window.setTimeout(() => setSeconds((value) => value - 1), 1000);
     return () => window.clearTimeout(timer);
-  }, [stage, seconds, beginRecording, modeConfig.preparationType]);
+  }, [stage, seconds, beginRecording, modeConfig.preparationType, session?.round]);
 
   useEffect(() => {
     if (stage !== "recording") return;
@@ -216,14 +217,14 @@ export default function PracticePage() {
             <h1 className="mx-auto max-w-[900px] text-balance text-[clamp(2.25rem,4.2vw,3rem)] font-bold leading-[1.22] tracking-[-0.035em] text-slate-950">{currentQuestion}</h1>
 
             {stage === "preparing" && <div className="mt-12">
-              {modeConfig.preparationType === "research" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
+              {session.round === 0 && modeConfig.preparationType === "research" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
                 <BookOpenText className="mx-auto size-9 text-primary" />
                 <p className="mt-4 font-semibold text-slate-950">{t.practice.conceptPrepTitle}</p>
                 <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.conceptPrepBody}</p>
               </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
                 <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
               </div>}
-              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeCopy.preparationHint : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>
+              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeCopy.preparationHint : session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>
               <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
                 {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
