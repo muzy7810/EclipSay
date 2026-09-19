@@ -19,8 +19,10 @@ export default function FeedbackPage() {
   const [result, setResult] = useState<ScoringResult | null>(null);
   const [scoreState, setScoreState] = useState<ScoreState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
+  const [isRestarting, setIsRestarting] = useState(false);
   const { language } = useLanguage();
   const requestInFlight = useRef(false);
+  const restartPendingRef = useRef(false);
 
   const trainingLanguage = session?.language === "en" ? "en" : language;
   const brandTitle = getUi(trainingLanguage).brandTitle;
@@ -83,10 +85,17 @@ export default function FeedbackPage() {
   }, [generateScore]);
 
   async function restart() {
-    if (!session) return;
-    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage).catch(() => undefined);
-    saveSession(createSession(session.mode, generated, trainingLanguage));
-    window.location.href = "/practice";
+    if (!session || restartPendingRef.current) return;
+    restartPendingRef.current = true;
+    setIsRestarting(true);
+    try {
+      const generated = await requestGeneratedQuestion(session.mode, trainingLanguage).catch(() => undefined);
+      saveSession(createSession(session.mode, generated, trainingLanguage));
+      window.location.href = "/practice";
+    } finally {
+      restartPendingRef.current = false;
+      setIsRestarting(false);
+    }
   }
 
   if (!session) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">{t.feedback.loading}</main>;
@@ -221,7 +230,7 @@ export default function FeedbackPage() {
 
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
             <Button onClick={() => window.location.href = "/"} variant="outline" size="lg" className="h-12 w-full rounded-xl border-slate-200 px-6 sm:w-auto">{t.feedback.endPractice}</Button>
-            <Button onClick={() => void restart()} size="lg" className="h-12 w-full rounded-xl bg-primary px-6 text-primary-foreground hover:bg-primary/90 sm:w-auto"><RotateCcw />{t.feedback.tryAgain}</Button>
+            <Button onClick={() => void restart()} disabled={isRestarting} size="lg" className="h-12 w-full rounded-xl bg-primary px-6 text-primary-foreground hover:bg-primary/90 sm:w-auto"><RotateCcw />{t.feedback.tryAgain}</Button>
           </div>
         </div>
       </div>

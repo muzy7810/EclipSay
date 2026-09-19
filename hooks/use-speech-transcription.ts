@@ -111,6 +111,7 @@ export function useSpeechTranscription(language: Language = "zh") {
       try {
         const formData = new FormData();
         formData.append("audio", wav, "answer.wav");
+        formData.append("language", language === "en" ? "en" : "zh");
         if (recordingDurationMs !== undefined) formData.append("recordingDurationMs", String(recordingDurationMs));
         debugTranscription("request started", {
           attempt: attempt + 1,
@@ -170,7 +171,7 @@ export function useSpeechTranscription(language: Language = "zh") {
     setStatusMessage("");
     setIsTranscribing(false);
     return false;
-  }, [cancelCurrentSession, text]);
+  }, [cancelCurrentSession, language, text]);
 
   const updateTranscript = useCallback((value: string) => setTranscript(value), []);
 

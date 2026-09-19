@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import type { Language } from "@/lib/i18n";
 import { getFollowUpLanguageInstruction } from "@/lib/prompt-language";
+import { enforceRateLimit } from "@/lib/api-rate-limit";
 
 type ConversationTurn = {
   question?: string;
@@ -50,11 +51,14 @@ function publicErrorMessage(status: number) {
 
 function validateTurns(turns: ConversationTurn[] | undefined) {
   if (!turns || turns.length < 1 || turns.length > 6) return false;
-  return turns.every((turn) => {
+  let totalLength = 0;
+  const valid = turns.every((turn) => {
     const question = turn.question?.trim();
     const answer = turn.answer?.trim();
+    totalLength += (question?.length ?? 0) + (answer?.length ?? 0);
     return Boolean(question && answer && question.length <= 1000 && answer.length <= 6000);
   });
+  return valid && totalLength <= 18_000;
 }
 
 function buildConversation(turns: ConversationTurn[]) {
@@ -65,6 +69,9 @@ function buildConversation(turns: ConversationTurn[]) {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, { scope: "follow-up", limit: 24 });
+  if (limited) return limited;
+
   let body: FollowUpRequest;
   try {
     body = await request.json() as FollowUpRequest;
@@ -87,8 +94,11 @@ export async function POST(request: Request) {
     ? INTERVIEW_DIFFICULTY_GUIDANCE[difficulty] ?? INTERVIEW_DIFFICULTY_GUIDANCE.普通
     : DIFFICULTY_GUIDANCE[difficulty] ?? DIFFICULTY_GUIDANCE.普通;
   const modeInstruction = body.mode === "defense"
-    ? "这是模拟面试模式。生成前先分析用户最近一次回答：只能引用或承接其中明确出现的信息。若需要追问的方向缺少信息，用开放式问题获取，例如“你刚才提到负责现场引导，能不能具体说说你当时怎么处理现场情况？”不得生成“你刚刚提到……”这类表述，除非用户上一轮确实说过对应内容。不得虚构经历、职责、结果、困难、奖项或动机。只输出一个问题，禁止把多个问题合并成一段。"
+    ? "这是模拟面试模式。生成前先分析用户最近一次回答：只能引用或承接其中明确出现的信息。若需要追问的方向缺少信息，用开放式问题获取，例如“你刚才提到负责现场引导，能不能具体说说你当时怎么处理现场情况？”不得生成“你刚刚提到……”这类表述，除非用户上一轮确实说过对应内容。不得虚构经历、职责、结果、困难、奖项或动机。生成前在内部把历史追问分别归入事实背景、用户本人采取的行动、判断依据、冲突或困难、结果或可验证证据、反思和改进等维度，但不要输出分类过程；下一问应优先选择尚未追问的维度。如果上一轮已经追问某个信息缺口，下一轮不得仅通过改写措辞再次索取同一信息。只有当该信息是回答当前问题绝对必要且用户仍完全没有回答时，才允许澄清一次；澄清后无论用户是否回答，都必须切换到其他尚未追问的维度。不要围绕“我会补充”“第几轮回答”等回答方式或元话语继续追问，应回到用户此前提供的真实经历内容。只输出一个问题，禁止把多个问题合并成一段。"
     : "";
+  const finalInstruction = body.mode === "defense"
+    ? "请基于完整对话生成下一条训练语言追问。优先承接最后一次回答中的有效经历信息；如果最后一次回答只是回避、承诺补充或讨论回答方式，应回看此前已经出现的真实经历内容并切换到尚未追问的信息维度。输出前必须比较本问题与所有历史追问的语义目标；如果仍在索取同一事实、行动或结果，即使措辞不同也视为重复，必须改问其他维度。不得虚构用户没有说过的信息。只输出一个问题，不要评价、解释、列序号或添加引号。控制在 20—55 个字。"
+    : "请基于完整对话生成下一条训练语言追问。只针对用户最后一次回答中的一个点，不得重复前面已经问过的问题，不得虚构用户没有说过的信息。若信息不足，使用开放式问题获取信息。只输出一个问题，不要评价、解释、列序号或添加引号。控制在 20—55 个字。";
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
@@ -102,7 +112,7 @@ export async function POST(request: Request) {
     "---",
     buildConversation(body.turns!),
     "---",
-    "请基于完整对话生成下一条训练语言追问。只针对用户最后一次回答中的一个点，不得重复前面已经问过的问题，不得虚构用户没有说过的信息。若信息不足，使用开放式问题获取信息。只输出一个问题，不要评价、解释、列序号或添加引号。控制在 20—55 个字。",
+    finalInstruction,
   ].filter(Boolean).join("\n");
 
   try {

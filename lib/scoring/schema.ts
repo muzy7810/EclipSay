@@ -58,8 +58,16 @@ function repairTotalScore(value: unknown) {
   return candidate;
 }
 
+function normalizeModelResult(value: unknown, expectedMode: PracticeMode) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const candidate = { ...(value as Record<string, unknown>) };
+  delete candidate.type;
+  if (!("mode" in candidate)) candidate.mode = expectedMode;
+  return candidate;
+}
+
 export function validateScoringResult(value: unknown, expectedMode: PracticeMode): ScoringResult {
-  const result = scoringResultSchema.parse(repairTotalScore(value));
+  const result = scoringResultSchema.parse(repairTotalScore(normalizeModelResult(value, expectedMode)));
   if (result.mode !== expectedMode) throw new Error("评分模式不匹配。");
 
   const expected = SCORING_DIMENSIONS[expectedMode];

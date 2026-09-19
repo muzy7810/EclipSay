@@ -3,6 +3,7 @@ import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
 import { selectConcept } from "@/lib/concept-bank";
+import { enforceRateLimit } from "@/lib/api-rate-limit";
 
 type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
@@ -51,6 +52,9 @@ function publicErrorMessage(status: number) {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, { scope: "question", limit: 24 });
+  if (limited) return limited;
+
   let body: QuestionRequest;
   try {
     body = await request.json() as QuestionRequest;
@@ -60,6 +64,9 @@ export async function POST(request: Request) {
 
   if (!body.mode || !(body.mode in MODE_PROMPTS)) {
     return Response.json({ error: "训练模式无效。" }, { status: 400 });
+  }
+  if (body.excludeConcepts && (!Array.isArray(body.excludeConcepts) || body.excludeConcepts.length > 36 || body.excludeConcepts.some((value) => typeof value !== "string" || value.length > 100))) {
+    return Response.json({ error: "最近题目列表格式不正确。" }, { status: 400 });
   }
 
   const language: Language = body.language === "en" ? "en" : "zh";

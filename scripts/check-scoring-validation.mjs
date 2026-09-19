@@ -26,9 +26,14 @@ try {
   const repaired = validateScoringResult({ ...valid, totalScore: 99 }, "impromptu");
   if (repaired.totalScore !== 60) throw new Error("总分没有安全修复。");
 
+  validateScoringResult({ ...valid, type: "scoring_result" }, "impromptu");
+  const { mode: _mode, ...withoutMode } = valid;
+  validateScoringResult(withoutMode, "impromptu");
+
   const mustFail = [
     () => parseScoringText("not json", "impromptu"),
     () => validateScoringResult({ ...valid, summaryTitle: undefined }, "impromptu"),
+    () => validateScoringResult({ ...valid, unexpected: true }, "impromptu"),
     () => validateScoringResult({ ...valid, dimensions: valid.dimensions.map((item, index) => index === 0 ? { ...item, score: 26 } : item) }, "impromptu"),
     () => validateScoringResult(valid, "concept"),
   ];

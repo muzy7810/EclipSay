@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { enforceRateLimit } from "@/lib/api-rate-limit";
 
 type TencentFlashResult = {
   code?: number;
@@ -234,6 +235,9 @@ function providerFailure(payload: TencentFlashResult) {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, { scope: "transcription", limit: 6 });
+  if (limited) return limited;
+
   const requestStartedAt = Date.now();
   let form: FormData;
   try {
@@ -243,6 +247,7 @@ export async function POST(request: Request) {
   }
 
   const audio = form.get("audio");
+  const language = form.get("language") === "en" ? "en" : "zh";
   const durationValue = form.get("recordingDurationMs");
   const recordingDurationMs = typeof durationValue === "string" && Number.isFinite(Number(durationValue))
     ? Number(durationValue)
@@ -264,9 +269,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "语音识别服务尚未完成配置。", retryable: false }, { status: 503 });
   }
 
+  const engine = language === "en" ? "16k_en" : env.TENCENT_ASR_ENGINE || "16k_zh";
   const parameters = new URLSearchParams({
     convert_num_mode: "1",
-    engine_type: env.TENCENT_ASR_ENGINE || "16k_zh",
+    engine_type: engine,
     filter_dirty: "0",
     filter_modal: "0",
     filter_punc: "0",
@@ -285,6 +291,8 @@ export async function POST(request: Request) {
   const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   console.info("tencent_asr_request_started", {
+    language,
+    engine,
     recordingDurationMs,
     sizeBytes: audio.size,
     mimeType: audio.type || "unknown",
@@ -325,7 +333,7 @@ export async function POST(request: Request) {
       console.info("tencent_asr_fallback_started", { provider: "sentence-recognition", reason: "flash-http-404" });
       const fallback = await recognizeWithSentenceApi(
         audioBuffer,
-        env.TENCENT_ASR_ENGINE || "16k_zh",
+        engine,
         secretId,
         secretKey,
         controller.signal,

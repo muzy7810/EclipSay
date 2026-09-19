@@ -18,11 +18,15 @@ export default function PracticePage() {
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
+  const [isChangingQuestion, setIsChangingQuestion] = useState(false);
+  const [isStoppingRecording, setIsStoppingRecording] = useState(false);
   const { language } = useLanguage();
   const trainingLanguage = session?.language === "en" ? "en" : language;
   const t = getUi(trainingLanguage);
   const recordingStartPendingRef = useRef(false);
   const automaticStartAttemptedRef = useRef(false);
+  const changeQuestionPendingRef = useRef(false);
+  const stopRecordingPendingRef = useRef(false);
   const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder(trainingLanguage);
   const {
     errorMessage: transcriptionError,
@@ -90,15 +94,23 @@ export default function PracticePage() {
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .7 : .25)) / totalRounds) * 100;
 
   async function stopRecording() {
-    setStage("transcribing");
-    const recording = await stop().catch(() => null);
-    if (!recording?.size) {
-      setRecordingWarning(t.practice.noRecording);
+    if (stopRecordingPendingRef.current) return;
+    stopRecordingPendingRef.current = true;
+    setIsStoppingRecording(true);
+    try {
+      setStage("transcribing");
+      const recording = await stop().catch(() => null);
+      if (!recording?.size) {
+        setRecordingWarning(t.practice.noRecording);
+        setStage("recorded");
+        return;
+      }
+      await transcribe(recording, recordingSeconds * 1000);
       setStage("recorded");
-      return;
+    } finally {
+      stopRecordingPendingRef.current = false;
+      setIsStoppingRecording(false);
     }
-    await transcribe(recording, recordingSeconds * 1000);
-    setStage("recorded");
   }
 
   async function retryTranscription() {
@@ -115,16 +127,23 @@ export default function PracticePage() {
   }
 
   async function changeMainQuestion() {
-    if (!session || session.round !== 0) return;
-    const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch((error) => {
-      if (process.env.NODE_ENV === "development") console.error("question_regeneration_fallback", error);
-      return undefined;
-    });
-    const next = replaceMainQuestion(session, generated);
-    saveSession(next);
-    setSession(next);
-    setSeconds(modeConfig.preparationSeconds);
-    automaticStartAttemptedRef.current = false;
+    if (!session || session.round !== 0 || changeQuestionPendingRef.current) return;
+    changeQuestionPendingRef.current = true;
+    setIsChangingQuestion(true);
+    try {
+      const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch((error) => {
+        if (process.env.NODE_ENV === "development") console.error("question_regeneration_fallback", error);
+        return undefined;
+      });
+      const next = replaceMainQuestion(session, generated);
+      saveSession(next);
+      setSession(next);
+      setSeconds(modeConfig.preparationSeconds);
+      automaticStartAttemptedRef.current = false;
+    } finally {
+      changeQuestionPendingRef.current = false;
+      setIsChangingQuestion(false);
+    }
   }
 
   async function continueAfterAnswer(answered: PracticeSession, currentRound: number, useFallback = false) {
@@ -230,7 +249,7 @@ export default function PracticePage() {
               <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeCopy.preparationHint : session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>
               <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
               </div>
               {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
@@ -239,7 +258,7 @@ export default function PracticePage() {
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-primary text-primary-foreground shadow-[var(--shadow-primary-button)]"><span className="absolute inset-0 animate-ping rounded-full bg-primary/20" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
               <p className="mt-2 text-sm text-slate-500">{t.practice.recording}</p>
-              <Button onClick={stopRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />{t.practice.endAnswer}</Button>
+              <Button onClick={stopRecording} disabled={isStoppingRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />{t.practice.endAnswer}</Button>
             </div>}
 
             {stage === "transcribing" && <div className="mt-12">

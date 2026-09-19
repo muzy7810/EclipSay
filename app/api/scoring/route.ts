@@ -1,5 +1,6 @@
 import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import { scoreConversation, ScoringServiceError, type ScoringInput } from "@/lib/scoring/scoring-service";
+import { enforceRateLimit } from "@/lib/api-rate-limit";
 
 type ScoringRequest = {
   mode?: PracticeMode;
@@ -22,10 +23,14 @@ function parseRequest(body: ScoringRequest): ScoringInput | null {
   if (turns.some((turn) => !turn.question || !turn.answer || turn.question.length > 1000 || turn.answer.length > 6000)) {
     return null;
   }
+  if (turns.reduce((total, turn) => total + turn.question.length + turn.answer.length, 0) > 18_000) return null;
   return { mode: body.mode, difficulty: body.difficulty, feedbackLanguage: "zh", turns };
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(request, { scope: "scoring", limit: 8 });
+  if (limited) return limited;
+
   let body: ScoringRequest;
   try {
     body = await request.json() as ScoringRequest;
