@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import type { Language } from "@/lib/i18n";
 import { getFollowUpLanguageInstruction } from "@/lib/prompt-language";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
@@ -83,7 +82,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "本轮对话内容不完整。" }, { status: 400 });
   }
 
-  const apiKey = env.DEEPSEEK_API_KEY;
+  const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
     return Response.json({ error: "DeepSeek AI 追问尚未完成连接。" }, { status: 503 });
   }
@@ -116,14 +115,14 @@ export async function POST(request: Request) {
   ].filter(Boolean).join("\n");
 
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
+    const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: env.DEEPSEEK_MODEL || "deepseek-flash",
+        model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
         messages: [
           {
             role: "system",

@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import type { PracticeMode, QuestionDifficulty } from "../practice-session";
 import type { Language } from "../i18n";
 import { getScoringPrompt } from "./prompts";
@@ -46,20 +45,20 @@ function buildConversation(input: ScoringInput) {
 }
 
 export async function scoreConversation(input: ScoringInput): Promise<ScoringResult> {
-  const apiKey = env.DEEPSEEK_API_KEY;
+  const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) throw new ScoringServiceError(503, "DeepSeek AI 评分尚未完成连接。");
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
+    const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: env.DEEPSEEK_MODEL || "deepseek-flash",
+        model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
         messages: [
           { role: "system", content: getScoringPrompt(input.mode, input.feedbackLanguage) },
           {

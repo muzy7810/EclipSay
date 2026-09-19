@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 
 type TencentFlashResult = {
@@ -50,7 +49,7 @@ async function sha256(value: string) {
 }
 
 async function hmacSha256(key: Uint8Array, value: string) {
-  const cryptoKey = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const cryptoKey = await crypto.subtle.importKey("raw", new Uint8Array(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value)));
 }
 
@@ -262,14 +261,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "录音格式不正确，请重新录制。", retryable: false }, { status: 415 });
   }
 
-  const appId = env.TENCENT_ASR_APP_ID;
-  const secretId = env.TENCENT_ASR_SECRET_ID;
-  const secretKey = env.TENCENT_ASR_SECRET_KEY;
+  const appId = process.env.TENCENT_ASR_APP_ID;
+  const secretId = process.env.TENCENT_ASR_SECRET_ID;
+  const secretKey = process.env.TENCENT_ASR_SECRET_KEY;
   if (!appId || !secretId || !secretKey) {
     return Response.json({ error: "语音识别服务尚未完成配置。", retryable: false }, { status: 503 });
   }
 
-  const engine = language === "en" ? "16k_en" : env.TENCENT_ASR_ENGINE || "16k_zh";
+  const engine = language === "en" ? "16k_en" : process.env.TENCENT_ASR_ENGINE || "16k_zh";
   const parameters = new URLSearchParams({
     convert_num_mode: "1",
     engine_type: engine,

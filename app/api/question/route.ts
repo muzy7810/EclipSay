@@ -1,4 +1,3 @@
-import { env } from "cloudflare:workers";
 import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
@@ -95,7 +94,7 @@ export async function POST(request: Request) {
     });
   }
   const difficultyPrompt = body.mode === "defense" ? INTERVIEW_DIFFICULTY_PROMPTS[difficulty] : DIFFICULTY_PROMPTS[difficulty];
-  const apiKey = env.DEEPSEEK_API_KEY;
+  const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) return Response.json({ error: "AI 题目生成服务尚未连接。" }, { status: 503 });
 
   const controller = new AbortController();
@@ -111,11 +110,11 @@ export async function POST(request: Request) {
   ].join("\n");
 
   try {
-    const response = await fetch(`${env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
+    const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: env.DEEPSEEK_MODEL || "deepseek-flash",
+        model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
         messages: [
           { role: "system", content: "你是中文表达训练产品的出题教练。严格区分三种训练模式，并按照指定难度控制题目的认知负荷。" },
           { role: "user", content: prompt },
