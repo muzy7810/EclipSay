@@ -10,7 +10,7 @@ try {
       { key: "clarity", name: "观点明确度", score: 15, maxScore: 25, diagnosis: "核心立场出现较晚。", evidence: "主回答后半段才说明自己的判断，前两轮追问后立场才逐渐清楚。" },
       { key: "structure", name: "结构清晰度", score: 15, maxScore: 25, diagnosis: "基本顺序清楚，但衔接较弱。", evidence: "回答能按理由展开，但两个理由之间缺少过渡，听者需要自行连接。" },
       { key: "evidence", name: "论据充分度", score: 15, maxScore: 25, diagnosis: "例子有了，但因果关系没说透。", evidence: "用户提供了一个具体例子，但没有继续解释这个例子为什么能支持当前观点。" },
-      { key: "followup", name: "追问应对能力", score: 15, maxScore: 25, diagnosis: "能回应追问，但新增信息有限。", evidence: "两次追问都直接回答，但多数内容是在重复主回答，没有补充新的角度或细节。" },
+      { key: "task_completion", name: "任务完成度", score: 15, maxScore: 25, diagnosis: "完成了主题表达，但对场景和目标听众的适配有限。", evidence: "表达围绕主题展开，但没有明显调整信息密度和例子来回应目标听众。" },
     ],
     summaryTitle: "观点出现较晚，论证信息增量不足。",
     summary: "回答能够完成基本表达，但核心立场和论据展开仍不够稳定。",
@@ -42,7 +42,7 @@ try {
     try { check(); } catch { failed = true; }
     if (!failed) throw new Error("非法评分结果没有被拒绝。");
   }
-  const englishNames = ["Clarity", "Structure", "Evidence", "Follow-up response"];
+  const englishNames = ["Clarity", "Structure", "Evidence", "Task completion"];
   const normalizedEnglish = validateScoringResult({
     ...valid,
     dimensions: valid.dimensions.map((item, index) => ({ ...item, name: englishNames[index] })),

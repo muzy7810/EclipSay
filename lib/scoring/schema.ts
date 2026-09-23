@@ -6,13 +6,13 @@ export const SCORING_DIMENSIONS: Record<PracticeMode, Array<{ key: string; name:
     { key: "clarity", name: "观点明确度" },
     { key: "structure", name: "结构清晰度" },
     { key: "evidence", name: "论据充分度" },
-    { key: "followup", name: "追问应对能力" },
+    { key: "task_completion", name: "任务完成度" },
   ],
   concept: [
     { key: "accuracy", name: "理解准确度" },
     { key: "plainness", name: "通俗解释能力" },
     { key: "examples", name: "例子恰当度" },
-    { key: "stability", name: "理解稳定度" },
+    { key: "completeness", name: "完整度与边界" },
   ],
   defense: [
     { key: "answer_quality", name: "回答质量" },

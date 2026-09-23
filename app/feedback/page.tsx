@@ -43,6 +43,11 @@ export default function FeedbackPage() {
           mode: current.mode,
           difficulty: current.difficulty,
           turns: current.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
+          task: current.turns[0]?.task,
+          questionTypeId: current.turns[0]?.questionTypeId,
+          recommendedFrameworkId: current.turns[0]?.recommendedFrameworkId,
+          selectedFrameworkId: current.turns[0]?.selectedFrameworkId,
+          frameworkSnapshot: current.turns[0]?.frameworkSnapshot,
         }),
       });
       const payload = await response.json().catch(() => ({})) as { result?: unknown; error?: string };

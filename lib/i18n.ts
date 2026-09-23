@@ -296,12 +296,12 @@ const UI = {
 
 const SCORING_NAMES: Record<PracticeMode, Record<Language, string[]>> = {
   impromptu: {
-    zh: ["观点明确度", "结构清晰度", "论据充分度", "追问应对能力"],
-    en: ["Clarity", "Structure", "Evidence", "Follow-up response"],
+    zh: ["观点明确度", "结构清晰度", "论据充分度", "任务完成度"],
+    en: ["Clarity", "Structure", "Evidence", "Task completion"],
   },
   concept: {
-    zh: ["理解准确度", "通俗解释能力", "例子恰当度", "理解稳定度"],
-    en: ["Accuracy", "Clarity of explanation", "Use of examples", "Stability under follow-up"],
+    zh: ["理解准确度", "通俗解释能力", "例子恰当度", "完整度与边界"],
+    en: ["Accuracy", "Clarity of explanation", "Use of examples", "Completeness & boundaries"],
   },
   defense: {
     zh: ["回答质量", "结构与逻辑", "可信度与个人贡献", "追问应对"],

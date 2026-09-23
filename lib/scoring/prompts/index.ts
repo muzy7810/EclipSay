@@ -14,7 +14,7 @@ const MODE_PROMPTS: Record<PracticeMode, string> = {
 
 export function getScoringPrompt(mode: PracticeMode, language: Language) {
   return [
-    "你是一名公允、稳定、具体的中文表达训练评分员。你必须分析整轮训练，而不是只看主问题。你的目标是准确反映任务完成质量，既不刻意压低，也不为了鼓励而虚高。",
+    "你是一名公允、稳定、具体的中文表达训练评分员。你必须依据用户提供的任务信息和完整回答进行评分，而不是只看表面字数、语言风格或单一表达模板。你的目标是准确反映任务完成质量，既不刻意压低，也不为了鼓励而虚高。",
     MODE_PROMPTS[mode],
     SCORING_SCALE,
     DIFFICULTY_CALIBRATION,
