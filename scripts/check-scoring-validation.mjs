@@ -16,6 +16,7 @@ try {
     summary: "回答能够完成基本表达，但核心立场和论据展开仍不够稳定。",
     strength: "主回答能够围绕问题给出立场，没有明显偏离主题。",
     mainProblem: "论据展开不足，几轮回答重复了相近结论。",
+    mainIssueEvidence: "回答中多次用相近说法重复结论，但没有继续补充理由或例子。",
     nextStep: "下一次每提出一个理由，都补充一个具体例子和一句因果解释。",
     frameworkDiagnosis: {
       frameworkId: "prep",
@@ -33,6 +34,8 @@ try {
 
   validateScoringResult(valid, "impromptu");
   validateScoringResult({ ...valid, strength: "" }, "impromptu");
+  const normalizedEvidence = validateScoringResult({ ...valid, mainIssueEvidence: undefined, main_issue_evidence: "回答中缺少具体支撑。" }, "impromptu");
+  if (normalizedEvidence.mainIssueEvidence !== "回答中缺少具体支撑。") throw new Error("主要问题证据没有正确归一化。");
   parseScoringText(`说明文字\n\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``, "impromptu");
 
   const repaired = validateScoringResult({ ...valid, totalScore: 99 }, "impromptu");

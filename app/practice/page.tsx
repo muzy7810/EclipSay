@@ -5,7 +5,6 @@ import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, 
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
-import { useLanguage } from "@/components/language-provider";
 import { getDifficultyCopy, getModeCopy, getUi } from "@/lib/i18n";
 import { getFramework, getFrameworkCopy } from "@/lib/frameworks";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
@@ -21,14 +20,13 @@ export default function PracticePage() {
   const [aiError, setAiError] = useState("");
   const [isChangingQuestion, setIsChangingQuestion] = useState(false);
   const [isStoppingRecording, setIsStoppingRecording] = useState(false);
-  const { language } = useLanguage();
-  const trainingLanguage = session?.language === "en" ? "en" : language;
-  const t = getUi(trainingLanguage);
+  const trainingLanguage = session?.trainingLanguage ?? session?.language ?? "zh";
+  const t = getUi("zh");
   const recordingStartPendingRef = useRef(false);
   const automaticStartAttemptedRef = useRef(false);
   const changeQuestionPendingRef = useRef(false);
   const stopRecordingPendingRef = useRef(false);
-  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder(trainingLanguage);
+  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder("zh");
   const {
     errorMessage: transcriptionError,
     isSupported: transcriptionSupported,
@@ -39,13 +37,41 @@ export default function PracticePage() {
     transcript,
   } = useSpeechTranscription(trainingLanguage);
   const modeConfig = getModeConfig(session?.mode ?? "impromptu");
-  const modeCopy = session ? getModeCopy(session.mode, trainingLanguage) : getModeCopy("impromptu", trainingLanguage);
+  const modeCopy = session ? getModeCopy(session.mode, "zh") : getModeCopy("impromptu", "zh");
   const framework = modeCopy.framework;
   const currentLearningTurn = session?.turns[session.turns.length - 1];
   const referenceFrameworkId = currentLearningTurn?.selectedFrameworkId ?? currentLearningTurn?.recommendedFrameworkId;
   const referenceFramework = referenceFrameworkId ? getFramework(referenceFrameworkId) : undefined;
   const referenceFrameworkCopy = referenceFramework ? getFrameworkCopy(referenceFramework, trainingLanguage) : undefined;
-  const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", trainingLanguage);
+  const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", "zh");
+
+  const referenceFrameworkPanel = session?.round === 0 && referenceFrameworkCopy ? <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+    <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">参考框架</p>
+    <p className="mt-1 text-lg font-semibold text-slate-950">{referenceFrameworkCopy.name}</p>
+    <p className="mt-0.5 text-xs text-slate-400">{referenceFrameworkCopy.fullName}</p>
+    <p className="mt-4 text-sm leading-6 text-slate-500">{referenceFrameworkCopy.description}</p>
+    <ol className="mt-5 space-y-3">
+      {referenceFrameworkCopy.steps.map((step) => (
+        <li key={`${step.label}-${step.name}`} className="flex gap-3">
+          <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-primary/8 text-xs font-semibold text-primary">{step.label}</span>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-slate-900">{step.name}</span>
+            <span className="mt-1 block text-sm leading-6 text-slate-500">{step.instruction}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  </div> : session?.round === 0 && framework ? <div className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+    <p className="text-sm font-semibold text-slate-900">{framework.title}</p>
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      {framework.steps.map((step, index) => (
+        <span key={step} className="inline-flex items-center gap-2">
+          <span className="rounded-full bg-primary/8 px-3 py-1.5 text-sm font-medium text-primary">{step}</span>
+          {index < framework.steps.length - 1 ? <span aria-hidden className="text-sm text-slate-300">→</span> : null}
+        </span>
+      ))}
+    </div>
+  </div> : null;
 
   useEffect(() => {
     const current = loadSession();
@@ -170,6 +196,7 @@ export default function PracticePage() {
           body: JSON.stringify({
             mode: answered.mode,
             difficulty: answered.difficulty,
+            trainingLanguage,
             language: trainingLanguage,
             turns: answered.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
           }),
@@ -256,35 +283,7 @@ export default function PracticePage() {
                 <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
               </div>}
               </div>
-              <div className="order-1">
-              {session.round === 0 && referenceFrameworkCopy ? <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
-                <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">参考框架</p>
-                <p className="mt-1 text-lg font-semibold text-slate-950">{referenceFrameworkCopy.name}</p>
-                <p className="mt-0.5 text-xs text-slate-400">{referenceFrameworkCopy.fullName}</p>
-                <p className="mt-4 text-sm leading-6 text-slate-500">{referenceFrameworkCopy.description}</p>
-                <ol className="mt-5 space-y-3">
-                  {referenceFrameworkCopy.steps.map((step) => (
-                    <li key={`${step.label}-${step.name}`} className="flex gap-3">
-                      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-primary/8 text-xs font-semibold text-primary">{step.label}</span>
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-slate-900">{step.name}</span>
-                        <span className="mt-1 block text-sm leading-6 text-slate-500">{step.instruction}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div> : session.round === 0 && framework ? <div className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
-                <p className="text-sm font-semibold text-slate-900">{framework.title}</p>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {framework.steps.map((step, index) => (
-                    <span key={step} className="inline-flex items-center gap-2">
-                      <span className="rounded-full bg-primary/8 px-3 py-1.5 text-sm font-medium text-primary">{step}</span>
-                      {index < framework.steps.length - 1 ? <span aria-hidden className="text-sm text-slate-300">→</span> : null}
-                    </span>
-                  ))}
-                </div>
-              </div> : null}
-              </div>
+              <div className="order-1">{referenceFrameworkPanel}</div>
               {session.round > 0 && <p className="order-3 mt-7 text-sm text-slate-400">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>}
               <div className="order-4 mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
@@ -294,6 +293,7 @@ export default function PracticePage() {
             </div>}
 
             {stage === "recording" && <div className="mt-12">
+              {referenceFrameworkPanel ? <div className="mb-8">{referenceFrameworkPanel}</div> : null}
               <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-primary text-primary-foreground shadow-[var(--shadow-primary-button)]"><span className="absolute inset-0 animate-ping rounded-full bg-primary/20" /><Mic className="relative size-10" /></div>
               <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
               <p className="mt-2 text-sm text-slate-500">{t.practice.recording}</p>

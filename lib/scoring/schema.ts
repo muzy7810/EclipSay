@@ -54,6 +54,7 @@ export const scoringResultSchema = z.object({
   summary: z.string().trim().min(12).max(420),
   strength: z.string().trim().max(420),
   mainProblem: z.string().trim().min(8).max(420),
+  mainIssueEvidence: z.string().trim().max(360).optional(),
   nextStep: z.string().trim().min(8).max(500),
   frameworkDiagnosis: frameworkDiagnosisSchema.optional(),
 }).strict();
@@ -188,6 +189,7 @@ function normalizeModelResult(value: unknown, expectedMode: PracticeMode) {
     summary: asText(candidate.summary) ?? asText(candidate.overallFeedback) ?? asText(candidate.overall_feedback),
     strength: asText(candidate.strength) ?? asText(candidate.strengths),
     mainProblem: asText(candidate.mainProblem) ?? asText(candidate.main_problem) ?? asText(candidate.keyIssue) ?? asText(candidate.weakness),
+    mainIssueEvidence: asText(candidate.mainIssueEvidence) ?? asText(candidate.main_issue_evidence) ?? asText(candidate.problemEvidence) ?? asText(candidate.problem_evidence),
     nextStep: asText(candidate.nextStep) ?? asText(candidate.next_step) ?? asText(candidate.suggestion) ?? asText(candidate.suggestions),
   };
 
@@ -214,6 +216,10 @@ function normalizeModelResult(value: unknown, expectedMode: PracticeMode) {
     "main_problem",
     "keyIssue",
     "weakness",
+    "mainIssueEvidence",
+    "main_issue_evidence",
+    "problemEvidence",
+    "problem_evidence",
     "nextStep",
     "next_step",
     "suggestion",

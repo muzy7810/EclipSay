@@ -9,7 +9,7 @@ import { BASIC_IMPROMPTU_TOPIC_PROMPT, BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFr
 import { buildFallbackImpromptuTask, getImpromptuTaskGenerationHint, type ImpromptuTask } from "@/lib/impromptu-task";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 
-type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[]; excludeTopics?: string[] };
+type QuestionRequest = { mode?: PracticeMode; trainingLanguage?: Language; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[]; excludeTopics?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
 type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string; type?: string } };
 
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "最近主题列表格式不正确。" }, { status: 400 });
   }
 
-  const language: Language = body.language === "en" ? "en" : "zh";
+  const language: Language = (body.trainingLanguage ?? body.language) === "en" ? "en" : "zh";
   const difficulty = body.difficulty && (body.difficulty === "简单" || body.difficulty === "普通" || body.difficulty === "困难") ? body.difficulty : chooseDifficulty();
   if (body.mode === "concept") {
     const excludedConcepts = Array.isArray(body.excludeConcepts)

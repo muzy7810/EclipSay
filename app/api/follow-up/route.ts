@@ -10,6 +10,7 @@ type ConversationTurn = {
 type FollowUpRequest = {
   mode?: "impromptu" | "concept" | "defense";
   difficulty?: string;
+  trainingLanguage?: Language;
   language?: Language;
   turns?: ConversationTurn[];
 };
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "DeepSeek AI 追问尚未完成连接。" }, { status: 503 });
   }
 
-  const language: Language = body.language === "en" ? "en" : "zh";
+  const language: Language = (body.trainingLanguage ?? body.language) === "en" ? "en" : "zh";
   const difficulty = body.difficulty ?? "普通";
   const difficultyGuidance = body.mode === "defense"
     ? INTERVIEW_DIFFICULTY_GUIDANCE[difficulty] ?? INTERVIEW_DIFFICULTY_GUIDANCE.普通

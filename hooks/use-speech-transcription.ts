@@ -25,7 +25,7 @@ function wait(delayMs: number) {
   return new Promise<void>((resolve) => window.setTimeout(resolve, delayMs));
 }
 
-export function useSpeechTranscription(language: Language = "zh") {
+export function useSpeechTranscription(trainingLanguage: Language = "zh") {
   const activeControllerRef = useRef<AbortController | null>(null);
   const sessionIdRef = useRef(0);
   const [isSupported, setIsSupported] = useState(true);
@@ -33,7 +33,7 @@ export function useSpeechTranscription(language: Language = "zh") {
   const [transcript, setTranscript] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
-  const text = useMemo(() => getUi(language).practice, [language]);
+  const text = useMemo(() => getUi("zh").practice, []);
 
   const cancelCurrentSession = useCallback(() => {
     sessionIdRef.current += 1;
@@ -111,7 +111,7 @@ export function useSpeechTranscription(language: Language = "zh") {
       try {
         const formData = new FormData();
         formData.append("audio", wav, "answer.wav");
-        formData.append("language", language === "en" ? "en" : "zh");
+        formData.append("trainingLanguage", trainingLanguage === "en" ? "en" : "zh");
         if (recordingDurationMs !== undefined) formData.append("recordingDurationMs", String(recordingDurationMs));
         debugTranscription("request started", {
           attempt: attempt + 1,
@@ -171,7 +171,7 @@ export function useSpeechTranscription(language: Language = "zh") {
     setStatusMessage("");
     setIsTranscribing(false);
     return false;
-  }, [cancelCurrentSession, language, text]);
+  }, [cancelCurrentSession, text, trainingLanguage]);
 
   const updateTranscript = useCallback((value: string) => setTranscript(value), []);
 

@@ -131,6 +131,7 @@ export function buildJsonInstructions(mode: PracticeMode, language: Language) {
     summary: copy.summary,
     strength: copy.strength,
     mainProblem: copy.mainProblem,
+    mainIssueEvidence: copy.mainIssueEvidence,
     nextStep: copy.nextStep,
     ...(frameworkDiagnosis ? { frameworkDiagnosis } : {}),
   };
@@ -139,14 +140,14 @@ ${copy.jsonOnly} 必须使用以下完全相同的数据结构：
 ${JSON.stringify(sample, null, 2)}
 
 以上 72 分只用于展示 JSON 结构，不是默认分数或建议分数。硬性要求：
-1. JSON 顶层字段必须且只能包含 mode、totalScore、dimensions、summaryTitle、summary、strength、mainProblem、nextStep；即兴表达和概念解释还必须包含 frameworkDiagnosis；模拟面试不得包含 frameworkDiagnosis。
+1. JSON 顶层字段必须且只能包含 mode、totalScore、dimensions、summaryTitle、summary、strength、mainProblem、mainIssueEvidence、nextStep；即兴表达和概念解释还必须包含 frameworkDiagnosis；模拟面试不得包含 frameworkDiagnosis。
 2. dimensions 中每一项必须且只能包含 key、name、score、maxScore、diagnosis、evidence。
 3. 四项 score 都必须是 0–25 的整数；maxScore 必须为 25；totalScore 必须严格等于四项 score 之和。
 4. diagnosis 只能是一句话；evidence 只保留1—2句最关键的用户表现，不要复述整段回答。
 5. summaryTitle 和 summary 必须简短清晰：先给结论，再给简短解释；不要堆叠多个问题。
-6. strength 只有在用户确实表现出稳定优势时才填写，否则必须返回空字符串 ""。mainProblem 只保留一个最重要问题；nextStep 必须是具体、可执行的训练动作。
+6. strength 只有在用户确实表现出稳定优势时才填写，否则必须返回空字符串 ""。mainProblem 只保留一个最重要问题；mainIssueEvidence 必须只引用或明确指向与该问题直接对应的用户真实表达，不得使用最低分维度或其他无关内容代替；没有有效证据时返回空字符串 ""，不得虚构。nextStep 必须是具体、可执行的训练动作。
 7. frameworkDiagnosis 不参与 totalScore，不改变四维分数，只用于说明用户本次如何使用参考框架以及下次如何改进。
 8. frameworkDiagnosis 必须在即兴表达和概念解释中出现，并使用输入中提供的 frameworkId、frameworkName 和步骤顺序。steps 中每一项必须且只能包含 label、name、status、evidence、suggestion；status 只能是 used、partial、missing。
 9. used 必须引用用户实际表达中的证据；partial 和 missing 必须给出下一次可执行的改进建议。不要只重复框架名称，也不要把框架缺失当成四维扣分理由。
-10. 所有字段都必须存在，不得省略 strength、summary、frameworkDiagnosis 或任何其他字段。`;
+10. 所有字段都必须存在，不得省略 strength、summary、mainIssueEvidence、frameworkDiagnosis 或任何其他字段；当字段无有效内容时，按对应说明返回空字符串 ""。`;
 }

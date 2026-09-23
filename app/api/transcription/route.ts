@@ -246,7 +246,8 @@ export async function POST(request: Request) {
   }
 
   const audio = form.get("audio");
-  const language = form.get("language") === "en" ? "en" : "zh";
+  const languageValue = form.get("trainingLanguage") ?? form.get("language");
+  const language = languageValue === "en" ? "en" : "zh";
   const durationValue = form.get("recordingDurationMs");
   const recordingDurationMs = typeof durationValue === "string" && Number.isFinite(Number(durationValue))
     ? Number(durationValue)

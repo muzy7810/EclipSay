@@ -1,4 +1,4 @@
-import type { PracticeMode, QuestionDifficulty } from "./practice-session";
+import type { PlannedPracticeMode, PracticeMode, QuestionDifficulty, TrainingModeId } from "./practice-session";
 
 export type Language = "zh" | "en";
 
@@ -80,6 +80,63 @@ const MODE_COPY: Record<PracticeMode, Record<Language, ModeCopy>> = {
   },
 };
 
+const PLANNED_MODE_COPY: Record<PlannedPracticeMode, Record<Language, ModeCopy>> = {
+  speech: {
+    zh: {
+      name: "模拟演讲",
+      description: "面对具体场景和目标听众，完整组织并完成一段演讲",
+      flowLabel: "理解场景 → 组织内容 → 完成演讲",
+      startLabel: "开始模拟演讲",
+      preparationHint: "先梳理主题、听众和表达目标，再组织主要内容",
+      answerLabel: "开始演讲",
+    },
+    en: {
+      name: "Mock Speech",
+      description: "Organize and deliver a complete speech for a specific setting and audience",
+      flowLabel: "Understand the setting → structure → deliver",
+      startLabel: "Start mock speech",
+      preparationHint: "Clarify the topic, audience, and objective before organizing the speech",
+      answerLabel: "Start speaking",
+    },
+  },
+  ielts: {
+    zh: {
+      name: "雅思口语",
+      description: "训练雅思口语考试中的回答组织与表达方式",
+      flowLabel: "获取题目 → 准备 → 完成口语回答",
+      startLabel: "开始雅思口语",
+      preparationHint: "按照考试要求快速组织回答",
+      answerLabel: "开始回答",
+    },
+    en: {
+      name: "IELTS Speaking",
+      description: "Practice organizing and delivering answers for IELTS Speaking",
+      flowLabel: "Get a prompt → prepare → answer",
+      startLabel: "Start IELTS Speaking",
+      preparationHint: "Organize your answer according to the test format",
+      answerLabel: "Start answering",
+    },
+  },
+  thesis_defense: {
+    zh: {
+      name: "论文答辩",
+      description: "模拟论文答辩场景，训练研究说明和答辩回应能力",
+      flowLabel: "进入答辩 → 说明研究 → 回应提问",
+      startLabel: "开始论文答辩",
+      preparationHint: "先梳理研究问题、方法和结论，再准备答辩陈述",
+      answerLabel: "开始回答",
+    },
+    en: {
+      name: "Thesis Defense",
+      description: "Practice explaining research and responding to defense questions",
+      flowLabel: "Enter defense → explain research → respond",
+      startLabel: "Start thesis defense",
+      preparationHint: "Review the research question, method, and conclusion before answering",
+      answerLabel: "Start answering",
+    },
+  },
+};
+
 const DIFFICULTY_COPY: Record<QuestionDifficulty, Record<Language, { label: string; description: string; stars: 1 | 2 | 3 }>> = {
   简单: {
     zh: { label: "简单", description: "熟悉主题，容易形成回答", stars: 1 },
@@ -97,9 +154,15 @@ const DIFFICULTY_COPY: Record<QuestionDifficulty, Record<Language, { label: stri
 
 const UI = {
   zh: {
-    brandTitle: "即言",
+    brandTitle: "EclipSay",
     brandSubtitle: "",
     selectMode: "选择训练模式",
+    basicTraining: "基础训练",
+    basicTrainingSubtitle: "从主题或概念出发，先练好基础表达能力",
+    specializedTraining: "专项训练",
+    specializedTrainingSubtitle: "进入具体场景，训练更完整的表达任务",
+    trainingLanguageLabel: "训练语言",
+    comingSoon: "即将上线",
     practice: {
       loading: "正在准备练习…",
       exit: "退出练习",
@@ -181,23 +244,62 @@ const UI = {
       strength: "做得不错",
       neutral: "本轮表现",
       emptyStrength: "暂未形成足够完整的回答，因此本轮没有识别出稳定的表达优势。",
-      mainProblem: "最需改进",
-      nextStep: "下一步这样练",
+      mainProblem: "本轮最需要改的一件事",
+      mainIssueEvidence: "回答中的具体表现",
+      nextStep: "下一步可以这样改",
+      frameworkDiagnosis: "参考框架诊断",
+      frameworkDiagnosisSubtitle: "结合本轮回答，查看每个步骤的使用情况",
+      frameworkStatusUsed: "已体现",
+      frameworkStatusPartial: "部分体现",
+      frameworkStatusMissing: "未体现",
+      frameworkEvidence: "回答中的体现",
+      frameworkMissingEvidence: "本轮未出现对应内容。",
+      frameworkPartialNoEvidence: "这一步有涉及，但表达不够完整。",
+      frameworkNoEvidence: "本轮没有留下可直接引用的表现。",
+      frameworkSuggestion: "下一次可以这样改",
+      frameworkNoSuggestion: "下一轮重点补充这一步。",
+      frameworkNextUse: "下一次这样用",
+      viewScoringEvidence: "查看评分依据",
+      comparisonTitle: "两次尝试对比",
+      comparisonSubtitle: "同一主题、同一参考框架下的前后变化",
+      comparisonPrevious: "上一次",
+      comparisonCurrent: "本次",
+      comparisonFirstProblem: "上一次最主要的问题",
+      comparisonImprovement: "本次是否改善",
+      comparisonRemaining: "仍然存在的问题",
+      comparisonScoreUp: (delta: number) => `比上一次提高 ${delta} 分`,
+      comparisonScoreDown: (delta: number) => `比上一次下降 ${Math.abs(delta)} 分`,
+      comparisonScoreSame: "与上一次持平",
+      comparisonDimensionsImproved: (count: number) => count > 0 ? `${count} 个维度有提升` : "四维评分没有提升",
+      comparisonDimensionsDeclined: (count: number) => `${count} 个维度出现回落`,
       conversation: "本轮完整对话",
       conversationSubtitle: (count: number) => `共 ${count} 轮，包含主问题和全部追问`,
+      viewCurrentAnswer: "查看本轮回答",
+      viewCurrentAnswerSubtitle: "主题或术语与你的完整回答",
+      currentTopic: "主题",
+      currentConcept: "术语",
       mainQuestion: "主问题",
       followUp: (round: number) => `追问 ${round}`,
       yourAnswer: "你的回答",
       emptyAnswer: "未形成有效回答",
       endPractice: "结束练习",
-      tryAgain: "再来一题",
+      tryAgain: "下一题",
       tryAgainHint: "把这次最重要的改进动作带进下一轮。",
+      retryWithAdvice: "按建议再答一次",
+      retryHint: "使用同一主题和参考框架，按上面的建议重新准备后回答。",
+      retryError: "无法开始重练，请返回结果页重试。",
     },
   },
   en: {
     brandTitle: "EclipSay",
     brandSubtitle: "",
     selectMode: "Choose a training mode",
+    basicTraining: "Basic training",
+    basicTrainingSubtitle: "Build fundamental speaking skills around a topic or concept",
+    specializedTraining: "Specialized training",
+    specializedTrainingSubtitle: "Practice complete speaking tasks in real-world scenarios",
+    trainingLanguageLabel: "Training language",
+    comingSoon: "Coming soon",
     practice: {
       loading: "Preparing your session…",
       exit: "Exit",
@@ -279,17 +381,50 @@ const UI = {
       strength: "What went well",
       neutral: "This attempt",
       emptyStrength: "You did not yet form a complete answer, so no stable strength was identified.",
-      mainProblem: "Key area to improve",
-      nextStep: "Try this next",
+      mainProblem: "The one thing to improve",
+      mainIssueEvidence: "Evidence from your answer",
+      nextStep: "Do this next",
+      frameworkDiagnosis: "Reference framework diagnosis",
+      frameworkDiagnosisSubtitle: "See how each step appeared in this attempt",
+      frameworkStatusUsed: "Used",
+      frameworkStatusPartial: "Partly used",
+      frameworkStatusMissing: "Not used",
+      frameworkEvidence: "What appeared in your answer",
+      frameworkMissingEvidence: "This step did not appear in this attempt.",
+      frameworkPartialNoEvidence: "This step appeared, but it was not fully developed.",
+      frameworkNoEvidence: "There was no directly usable evidence in this attempt.",
+      frameworkSuggestion: "How to improve it",
+      frameworkNoSuggestion: "Focus on developing this step next time.",
+      frameworkNextUse: "How to use it next time",
+      viewScoringEvidence: "View scoring evidence",
+      comparisonTitle: "Compare attempts",
+      comparisonSubtitle: "See what changed with the same topic and reference framework",
+      comparisonPrevious: "Previous",
+      comparisonCurrent: "This attempt",
+      comparisonFirstProblem: "Main issue last time",
+      comparisonImprovement: "Did this attempt improve?",
+      comparisonRemaining: "What still needs work",
+      comparisonScoreUp: (delta: number) => `Up ${delta} points from last time`,
+      comparisonScoreDown: (delta: number) => `Down ${Math.abs(delta)} points from last time`,
+      comparisonScoreSame: "The same total score as last time",
+      comparisonDimensionsImproved: (count: number) => count > 0 ? `${count} dimensions improved` : "No dimension improved",
+      comparisonDimensionsDeclined: (count: number) => `${count} dimensions declined`,
       conversation: "Full conversation",
       conversationSubtitle: (count: number) => `${count} rounds, including the main question and all follow-ups`,
+      viewCurrentAnswer: "View this attempt",
+      viewCurrentAnswerSubtitle: "The topic or term and your complete answer",
+      currentTopic: "Topic",
+      currentConcept: "Term",
       mainQuestion: "Main question",
       followUp: (round: number) => `Follow-up ${round}`,
       yourAnswer: "Your answer",
       emptyAnswer: "No valid answer",
       endPractice: "End practice",
-      tryAgain: "Try again",
+      tryAgain: "Next question",
       tryAgainHint: "Bring your most important improvement into the next round.",
+      retryWithAdvice: "Try again with this advice",
+      retryHint: "Use the same topic and reference framework, then prepare and answer again with the feedback in mind.",
+      retryError: "Could not start another attempt. Please return to the feedback page and try again.",
     },
   },
 };
@@ -313,8 +448,11 @@ export function getScoringNames(mode: PracticeMode, language: Language) {
   return SCORING_NAMES[mode][language];
 }
 
-export function getModeCopy(mode: PracticeMode, language: Language) {
-  return MODE_COPY[mode][language];
+export function getModeCopy(mode: TrainingModeId, language: Language) {
+  if (Object.prototype.hasOwnProperty.call(MODE_COPY, mode)) {
+    return MODE_COPY[mode as PracticeMode][language];
+  }
+  return PLANNED_MODE_COPY[mode as PlannedPracticeMode][language];
 }
 
 export function getDifficultyCopy(difficulty: QuestionDifficulty, language: Language) {

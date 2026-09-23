@@ -7,10 +7,22 @@ import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, QuestionTyp
 import type { ImpromptuTask } from "./impromptu-task";
 import { getBasicFrameworkSnapshot, selectBasicImpromptuTopic, selectReferenceFrameworkForTopic } from "./basic-training";
 export type PracticeMode = "impromptu" | "concept" | "defense";
+export type PlannedPracticeMode = "speech" | "ielts" | "thesis_defense";
+export type TrainingModeId = PracticeMode | PlannedPracticeMode;
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
+export type TrainingGroup = "basic" | "specialized";
+export type ModeAvailability = "available" | "coming_soon";
 
-export interface ModeConfig {
+export interface ModeProductConfig {
+  id: TrainingModeId;
+  group: TrainingGroup;
+  supportedLanguages: Language[];
+  defaultTrainingLanguage: Language;
+  availability: ModeAvailability;
+}
+
+export interface ModeConfig extends ModeProductConfig {
   id: PracticeMode;
   name: string;
   description: string;
@@ -49,6 +61,8 @@ export interface PracticeSession {
   id: string;
   mode: PracticeMode;
   modeName: string;
+  trainingLanguage: Language;
+  // 兼容旧 session；新代码统一使用 trainingLanguage。
   language: Language;
   difficulty: QuestionDifficulty;
   stage: PracticeStage;
@@ -56,11 +70,16 @@ export interface PracticeSession {
   followUpCount: number;
   turns: Turn[];
   startedAt: string;
+  retryOfSessionId?: string;
 }
 
 export const MODES: ModeConfig[] = [
   {
     id: "impromptu",
+    group: "basic",
+    supportedLanguages: ["zh", "en"],
+    defaultTrainingLanguage: "zh",
+    availability: "available",
     name: "即兴表达",
     description: "围绕一个主题快速组织观点，把自己的想法讲清楚",
     flowLabel: "看到主题 → 组织表达 → 完成评分",
@@ -78,6 +97,10 @@ export const MODES: ModeConfig[] = [
   },
   {
     id: "concept",
+    group: "basic",
+    supportedLanguages: ["zh", "en"],
+    defaultTrainingLanguage: "zh",
+    availability: "available",
     name: "概念解释",
     description: "理解一个陌生概念，并尝试用简单的话解释清楚",
     flowLabel: "获得术语 → 查阅理解 → 解释 → 完成评分",
@@ -94,6 +117,11 @@ export const MODES: ModeConfig[] = [
   },
   {
     id: "defense",
+    group: "specialized",
+    supportedLanguages: ["zh", "en"],
+    defaultTrainingLanguage: "zh",
+    availability: "available",
+    // 历史内部 ID：代表“模拟面试”，不要与 thesis_defense 混淆。
     name: "模拟面试",
     description: "模拟真实求职面试，在连续追问中训练临场表达与应对能力",
     flowLabel: "进入面试 → 回答 → 5 轮连续追问",
@@ -109,6 +137,45 @@ export const MODES: ModeConfig[] = [
     feedbackPrompt: "分析回答质量、结构与逻辑、可信度与个人贡献、追问应对。",
   },
 ];
+
+const PLANNED_MODES: ModeProductConfig[] = [
+  {
+    id: "speech",
+    group: "specialized",
+    supportedLanguages: ["zh", "en"],
+    defaultTrainingLanguage: "zh",
+    availability: "coming_soon",
+  },
+  {
+    id: "ielts",
+    group: "specialized",
+    supportedLanguages: ["en"],
+    defaultTrainingLanguage: "en",
+    availability: "coming_soon",
+  },
+  {
+    id: "thesis_defense",
+    group: "specialized",
+    supportedLanguages: ["zh"],
+    defaultTrainingLanguage: "zh",
+    availability: "coming_soon",
+  },
+];
+
+export const MODE_CATALOG: ModeProductConfig[] = [
+  ...MODES.map(({ id, group, supportedLanguages, defaultTrainingLanguage, availability }) => ({
+    id, group, supportedLanguages, defaultTrainingLanguage, availability,
+  })),
+  ...PLANNED_MODES,
+];
+
+export function getModeProductConfig(id: TrainingModeId) {
+  return MODE_CATALOG.find((mode) => mode.id === id);
+}
+
+export function isPracticeMode(id: TrainingModeId): id is PracticeMode {
+  return MODES.some((mode) => mode.id === id);
+}
 
 export const DIFFICULTIES: Array<{ id: QuestionDifficulty; stars: 1 | 2 | 3; description: string }> = [
   { id: "简单", stars: 1, description: "熟悉主题，容易形成回答" },
@@ -368,35 +435,36 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
   return "困难";
 }
 
-export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
-  const isBasicImpromptuRequest = mode === "impromptu" && language === "zh";
+export async function requestGeneratedQuestion(mode: PracticeMode, trainingLanguage: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
+  const isBasicImpromptuRequest = mode === "impromptu" && trainingLanguage === "zh";
   const recent = mode === "concept"
-    ? recentConcepts(language, difficulty)
+    ? recentConcepts(trainingLanguage, difficulty)
     : isBasicImpromptuRequest
       ? readRecentQuestions().impromptu ?? []
-      : difficulty ? readRecentQuestions()[recentQuestionKey(mode, language, difficulty)] ?? [] : [];
+      : difficulty ? readRecentQuestions()[recentQuestionKey(mode, trainingLanguage, difficulty)] ?? [] : [];
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       mode,
-      language,
+      trainingLanguage,
+      language: trainingLanguage,
       difficulty,
       excludeConcepts: mode === "concept" ? recent : undefined,
       excludeTopics: isBasicImpromptuRequest ? recent : undefined,
     }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
-  if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== language)) {
+  if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== trainingLanguage)) {
     throw new Error(payload.error || "题目生成失败，请重试。");
   }
   const generated = payload as GeneratedQuestion;
-  const normalized = withLearningMeta(mode, generated, language);
+  const normalized = withLearningMeta(mode, generated, trainingLanguage);
 
-  if (mode === "concept" || isBasicImpromptuRequest) rememberRecentQuestion(mode, language, normalized.difficulty, normalized.question);
+  if (mode === "concept" || isBasicImpromptuRequest) rememberRecentQuestion(mode, trainingLanguage, normalized.difficulty, normalized.question);
   if (process.env.NODE_ENV === "development") {
     console.info("question_generation_result", {
-      requestedLanguage: language,
+      requestedLanguage: trainingLanguage,
       requestedDifficulty: difficulty ?? "random",
       generatedQuestion: normalized.question,
       questionTypeId: normalized.questionTypeId ?? null,
@@ -457,6 +525,7 @@ function turnFromGenerated(selected: GeneratedQuestion, source: Turn["source"]):
     source,
     questionTypeId: selected.questionTypeId,
     recommendedFrameworkId: selected.recommendedFrameworkId,
+    selectedFrameworkId: selected.selectedFrameworkId,
     alternativeFrameworkIds: selected.alternativeFrameworkIds,
     frameworkSnapshot: selected.frameworkSnapshot,
     guidance: selected.guidance,
@@ -464,15 +533,21 @@ function turnFromGenerated(selected: GeneratedQuestion, source: Turn["source"]):
   };
 }
 
-export function createSession(mode: PracticeMode, generated?: GeneratedQuestion, language: Language = "zh"): PracticeSession {
+export function createSession(mode: PracticeMode, generated?: GeneratedQuestion, trainingLanguage: Language = "zh"): PracticeSession {
   const modeInfo = getModeConfig(mode);
-  const rawSelected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode, language);
-  const selected = withLearningMeta(mode, rawSelected, rawSelected.language ?? language);
-  const sessionLanguage = selected.language ?? language;
+  const sessionLanguage = modeInfo.supportedLanguages.includes(trainingLanguage)
+    ? trainingLanguage
+    : modeInfo.defaultTrainingLanguage;
+  const rawSelected = generated?.mode === mode
+    ? { ...generated, language: sessionLanguage }
+    : fallbackGeneratedQuestion(mode, sessionLanguage);
+  const selected = withLearningMeta(mode, rawSelected, sessionLanguage);
   return {
     id: crypto.randomUUID(),
     mode,
     modeName: modeInfo.name,
+    trainingLanguage: sessionLanguage,
+    // 兼容旧代码；新代码请读取 trainingLanguage。
     language: sessionLanguage,
     difficulty: selected.difficulty,
     stage: "preparing",
@@ -483,12 +558,37 @@ export function createSession(mode: PracticeMode, generated?: GeneratedQuestion,
   };
 }
 
+export function createRetrySession(session: PracticeSession): PracticeSession {
+  const firstTurn = session.turns[0];
+  if (!firstTurn?.question?.trim()) throw new Error("当前训练缺少主问题，无法重新练习。");
+  return {
+    ...createSession(session.mode, {
+      mode: session.mode,
+      difficulty: firstTurn.difficulty ?? session.difficulty,
+      question: firstTurn.question,
+      language: session.trainingLanguage,
+      context: firstTurn.context,
+      topic: firstTurn.topic,
+      questionTypeId: firstTurn.questionTypeId,
+      recommendedFrameworkId: firstTurn.recommendedFrameworkId,
+      selectedFrameworkId: firstTurn.selectedFrameworkId,
+      alternativeFrameworkIds: firstTurn.alternativeFrameworkIds,
+      frameworkSnapshot: firstTurn.frameworkSnapshot,
+      guidance: firstTurn.guidance,
+      task: firstTurn.task,
+      generationSource: firstTurn.source === "bank" ? "local-pool" : firstTurn.source,
+    }, session.trainingLanguage),
+    retryOfSessionId: session.id,
+  };
+}
+
 export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
-  const rawSelected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh", session.difficulty);
-  const selected = withLearningMeta(session.mode, rawSelected, rawSelected.language ?? session.language ?? "zh");
+  const rawSelected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.trainingLanguage, session.difficulty);
+  const selected = withLearningMeta(session.mode, rawSelected, rawSelected.language ?? session.trainingLanguage);
   return {
     ...session,
-    language: session.language ?? "zh",
+    trainingLanguage: session.trainingLanguage,
+    language: session.trainingLanguage,
     difficulty: selected.difficulty,
     turns: [turnFromGenerated(selected, turnSource(generated))],
   };
@@ -507,7 +607,7 @@ function hydrateTurnMeta(turn: Turn, mode: PracticeMode, language: Language): Tu
 
 function answerExcerpt(session: PracticeSession) {
   const answer = session.turns[session.turns.length - 1]?.answer?.replace(/\s+/g, "").slice(0, 22);
-  const fallback = session.language === "en" ? "your previous answer" : "刚才的回答";
+  const fallback = session.trainingLanguage === "en" ? "your previous answer" : "刚才的回答";
   return answer ? `“${answer}${answer.length >= 22 ? "…" : ""}”` : fallback;
 }
 
@@ -552,7 +652,7 @@ export function createFollowUp(session: PracticeSession): string {
       ],
     },
   };
-  return templates[session.mode][session.language === "en" ? "en" : "zh"][index](excerpt);
+  return templates[session.mode][session.trainingLanguage === "en" ? "en" : "zh"][index](excerpt);
 }
 
 export function saveSession(session: PracticeSession) {
@@ -573,10 +673,14 @@ export function loadSession(): PracticeSession | null {
       return null;
     }
 
-    const sessionLanguage = parsed.language === "en" ? "en" : "zh";
+    const requestedLanguage = parsed.trainingLanguage ?? parsed.language ?? modeInfo.defaultTrainingLanguage;
+    const sessionLanguage = modeInfo.supportedLanguages.includes(requestedLanguage)
+      ? requestedLanguage
+      : modeInfo.defaultTrainingLanguage;
     return {
       ...parsed,
       modeName: modeInfo.name,
+      trainingLanguage: sessionLanguage,
       language: sessionLanguage,
       followUpCount: modeInfo.followUpCount,
       turns: parsed.turns.map((turn) => hydrateTurnMeta(turn, parsed.mode, sessionLanguage)),

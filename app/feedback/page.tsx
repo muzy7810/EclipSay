@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, LoaderCircle, MessageSquareQuote, RotateCcw } from "lucide-react";
+import { AlertCircle, ChevronDown, LoaderCircle, MessageSquareQuote, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useLanguage } from "@/components/language-provider";
 import { getModeCopy, getScoringNames, getUi } from "@/lib/i18n";
-import { createSession, loadSession, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { createRetrySession, createSession, loadSession, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 import { validateScoringResult, type ScoringResult } from "@/lib/scoring/schema";
 
 type ScoreState = "loading" | "ready" | "error";
@@ -17,15 +16,17 @@ function scoreStorageKey(sessionId: string) {
 export default function FeedbackPage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [result, setResult] = useState<ScoringResult | null>(null);
+  const [previousResult, setPreviousResult] = useState<ScoringResult | null>(null);
   const [scoreState, setScoreState] = useState<ScoreState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
   const [isRestarting, setIsRestarting] = useState(false);
-  const { language } = useLanguage();
+  const [isRetrying, setIsRetrying] = useState(false);
   const requestInFlight = useRef(false);
   const restartPendingRef = useRef(false);
+  const retryPendingRef = useRef(false);
 
-  const trainingLanguage = session?.language === "en" ? "en" : language;
-  const brandTitle = getUi(trainingLanguage).brandTitle;
+  const trainingLanguage = session?.trainingLanguage ?? session?.language ?? "zh";
+  const brandTitle = getUi("zh").brandTitle;
   const t = getUi("zh");
   const dimensionNames = session ? getScoringNames(session.mode, "zh") : [];
 
@@ -74,6 +75,22 @@ export default function FeedbackPage() {
     }
     setSession(current);
 
+    if (current.retryOfSessionId) {
+      const previousKey = scoreStorageKey(current.retryOfSessionId);
+      const previousCached = window.sessionStorage.getItem(previousKey);
+      if (previousCached) {
+        try {
+          setPreviousResult(validateScoringResult(JSON.parse(previousCached), current.mode));
+        } catch {
+          setPreviousResult(null);
+        }
+      } else {
+        setPreviousResult(null);
+      }
+    } else {
+      setPreviousResult(null);
+    }
+
     const key = scoreStorageKey(current.id);
     const cached = window.sessionStorage.getItem(key);
     if (cached) {
@@ -103,8 +120,23 @@ export default function FeedbackPage() {
     }
   }
 
+  function retry() {
+    if (!session || retryPendingRef.current) return;
+    retryPendingRef.current = true;
+    setIsRetrying(true);
+    setErrorMessage("");
+    try {
+      saveSession(createRetrySession(session));
+      window.location.href = "/practice";
+    } catch {
+      setErrorMessage(t.feedback.retryError);
+      retryPendingRef.current = false;
+      setIsRetrying(false);
+    }
+  }
+
   if (!session) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">{t.feedback.loading}</main>;
-  const modeName = getModeCopy(session.mode, trainingLanguage).name;
+  const modeName = getModeCopy(session.mode, "zh").name;
 
   if (scoreState === "loading") {
     return <main className="grid min-h-screen place-items-center px-5">
@@ -127,6 +159,17 @@ export default function FeedbackPage() {
       </div>
     </main>;
   }
+
+  const mainIssueEvidence = result.mainIssueEvidence?.trim() ?? "";
+  const isBasicMode = session.mode === "impromptu" || session.mode === "concept";
+  const previousDimensionByKey = new Map(previousResult?.dimensions.map((item) => [item.key, item]) ?? []);
+  const comparisonDelta = previousResult ? result.totalScore - previousResult.totalScore : 0;
+  const comparisonImprovedCount = previousResult
+    ? result.dimensions.filter((item) => item.score > (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
+    : 0;
+  const comparisonDeclinedCount = previousResult
+    ? result.dimensions.filter((item) => item.score < (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
+    : 0;
 
   return (
     <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
@@ -157,85 +200,155 @@ export default function FeedbackPage() {
                 <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600">{result.summary}</p>
               </div>
             </div>
+
+            <div className="border-t border-slate-200 p-6 sm:p-8">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {result.dimensions.map((item, index) => (
+                  <article key={item.key} className="rounded-2xl bg-slate-50/60 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="text-sm font-semibold leading-6 text-slate-900">{dimensionNames[index] ?? item.name}</h3>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">{item.score} / {item.maxScore}</span>
+                    </div>
+                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${item.score * 4}%` }} />
+                    </div>
+                    <p className="mt-3 text-sm leading-6 text-slate-600">{item.diagnosis}</p>
+                  </article>
+                ))}
+              </div>
+            </div>
           </section>
 
           <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex items-center gap-2 text-amber-700">
+              <MessageSquareQuote className="size-5" />
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">{t.feedback.mainProblem}</h2>
+            </div>
+
+            <div className={`mt-6 grid gap-5 ${mainIssueEvidence ? "lg:grid-cols-2" : ""}`}>
               <div>
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">{t.feedback.dimensions}</h2>
-                <p className="mt-1 text-sm text-slate-500">{t.feedback.dimensionsSubtitle}</p>
+                <p className="text-base font-medium leading-7 text-slate-900">{result.mainProblem}</p>
               </div>
+
+              {mainIssueEvidence ? (
+                <div className="rounded-2xl bg-slate-50 p-5">
+                  <p className="text-xs font-semibold text-slate-500">{t.feedback.mainIssueEvidence}</p>
+                  <p className="mt-3 text-sm leading-7 text-slate-700">{mainIssueEvidence}</p>
+                </div>
+              ) : null}
             </div>
 
-            <div className="mt-7 grid gap-4 sm:grid-cols-2">
-              {result.dimensions.map((item, index) => (
-                <article key={item.key} className="rounded-2xl border border-slate-200 bg-slate-50/50 p-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <h3 className="text-base font-semibold text-slate-900">{dimensionNames[index] ?? item.name}</h3>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">{item.score} / {item.maxScore}</span>
-                  </div>
-                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200">
-                    <div className="h-full rounded-full bg-primary" style={{ width: `${item.score * 4}%` }} />
-                  </div>
-                  <p className="mt-4 text-sm font-semibold leading-6 text-slate-900">{item.diagnosis}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-500">{item.evidence}</p>
-                </article>
-              ))}
+            <div className="mt-5 rounded-2xl border border-primary/15 bg-primary/5 p-5">
+              <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.feedback.nextStep}</p>
+              <p className="mt-3 max-w-4xl text-base leading-7 text-slate-800">{result.nextStep}</p>
             </div>
           </section>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7">
-              <div className={`flex items-center gap-2 ${result.strength.trim() ? "text-emerald-700" : "text-slate-500"}`}>
-                {result.strength.trim() ? <CheckCircle2 className="size-5" /> : null}
-                <h2 className="font-semibold">{result.strength.trim() ? t.feedback.strength : t.feedback.neutral}</h2>
+          {previousResult ? (
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">{t.feedback.comparisonTitle}</h2>
+                  <p className="mt-1 text-sm text-slate-500">{t.feedback.comparisonSubtitle}</p>
+                </div>
+                <span className={`inline-flex self-start rounded-full border px-3 py-1.5 text-xs font-semibold ${comparisonDelta > 0 ? "border-emerald-100 bg-emerald-50 text-emerald-700" : comparisonDelta < 0 ? "border-amber-100 bg-amber-50 text-amber-700" : "border-slate-200 bg-slate-100 text-slate-600"}`}>
+                  {comparisonDelta > 0 ? `+${comparisonDelta}` : comparisonDelta}
+                </span>
               </div>
-              <p className="mt-5 text-sm leading-7 text-slate-600">{result.strength.trim() || t.feedback.emptyStrength}</p>
-            </section>
 
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7">
-              <div className="flex items-center gap-2 text-amber-700">
-                <MessageSquareQuote className="size-5" />
-                <h2 className="font-semibold">{t.feedback.mainProblem}</h2>
+              <div className="mt-7 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
+                <div className="rounded-2xl bg-slate-50 p-4 text-center">
+                  <p className="text-xs font-semibold text-slate-400">{t.feedback.comparisonPrevious}</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">{previousResult.totalScore}</p>
+                </div>
+                <span className="text-xl text-slate-300">→</span>
+                <div className="rounded-2xl bg-primary/5 p-4 text-center">
+                  <p className="text-xs font-semibold text-primary">{t.feedback.comparisonCurrent}</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">{result.totalScore}</p>
+                </div>
               </div>
-              <p className="mt-5 text-sm leading-7 text-slate-600">{result.mainProblem}</p>
-            </section>
-          </div>
 
-          <section className="rounded-3xl border border-primary/15 bg-primary/5 p-6 sm:p-8">
-            <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.feedback.nextStep}</p>
-            <p className="mt-3 max-w-4xl text-base leading-7 text-slate-800">{result.nextStep}</p>
-          </section>
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {result.dimensions.map((item, index) => {
+                  const previousScore = previousDimensionByKey.get(item.key)?.score ?? item.score;
+                  const delta = item.score - previousScore;
+                  return (
+                    <div key={`${item.key}-comparison`} className="rounded-2xl bg-slate-50/60 p-4">
+                      <p className="text-xs font-semibold text-slate-500">{dimensionNames[index] ?? item.name}</p>
+                      <p className="mt-2 text-sm font-semibold tabular-nums text-slate-900">{previousScore} → {item.score}</p>
+                      <p className={`mt-1 text-xs font-semibold ${delta > 0 ? "text-emerald-700" : delta < 0 ? "text-amber-700" : "text-slate-400"}`}>
+                        {delta > 0 ? `+${delta}` : delta}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 grid gap-4 md:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 p-4">
+                  <p className="text-xs font-semibold text-slate-400">{t.feedback.comparisonFirstProblem}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{previousResult.mainProblem}</p>
+                </div>
+                <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4">
+                  <p className="text-xs font-semibold text-primary">{t.feedback.comparisonImprovement}</p>
+                  <p className="mt-2 text-sm font-semibold leading-6 text-slate-800">
+                    {comparisonDelta > 0 ? t.feedback.comparisonScoreUp(comparisonDelta) : comparisonDelta < 0 ? t.feedback.comparisonScoreDown(comparisonDelta) : t.feedback.comparisonScoreSame}
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">{t.feedback.comparisonDimensionsImproved(comparisonImprovedCount)}</p>
+                  {comparisonDeclinedCount > 0 ? <p className="mt-1 text-sm leading-6 text-amber-700">{t.feedback.comparisonDimensionsDeclined(comparisonDeclinedCount)}</p> : null}
+                </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+                  <p className="text-xs font-semibold text-amber-700">{t.feedback.comparisonRemaining}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{result.mainProblem}</p>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           <section className="rounded-3xl border border-slate-200 bg-white">
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden sm:p-8">
                 <span>
-                  <span className="block text-lg font-semibold text-slate-950">{t.feedback.conversation}</span>
-                  <span className="mt-1 block text-sm text-slate-500">{t.feedback.conversationSubtitle(session.turns.length)}</span>
+                  <span className="block text-lg font-semibold text-slate-950">{isBasicMode ? t.feedback.viewCurrentAnswer : t.feedback.conversation}</span>
+                  <span className="mt-1 block text-sm text-slate-500">{isBasicMode ? t.feedback.viewCurrentAnswerSubtitle : t.feedback.conversationSubtitle(session.turns.length)}</span>
                 </span>
                 <ChevronDown className="size-5 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
               </summary>
               <div className="border-t border-slate-200 px-6 pb-6 sm:px-8 sm:pb-8">
-                <div className="divide-y divide-slate-200">
-                  {session.turns.map((turn, index) => (
-                    <div key={`${index}-${turn.question}`} className="py-7 first:pt-6 last:pb-0">
-                      <span className="inline-flex rounded-full bg-primary/8 px-3 py-1 text-xs font-semibold text-primary">{index === 0 ? t.feedback.mainQuestion : t.feedback.followUp(index)}</span>
-                      <p className="mt-4 text-base font-medium leading-7 text-slate-900">{turn.question}</p>
-                      <div className="mt-5 rounded-2xl bg-slate-50 p-4 sm:p-5">
-                        <p className="text-xs font-semibold text-slate-400">{t.feedback.yourAnswer}</p>
-                        <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-600">{turn.answer?.trim() || t.feedback.emptyAnswer}</p>
-                      </div>
+                {isBasicMode ? (
+                  <div className="py-7">
+                    <span className="inline-flex rounded-full bg-primary/8 px-3 py-1 text-xs font-semibold text-primary">{session.mode === "concept" ? t.feedback.currentConcept : t.feedback.currentTopic}</span>
+                    <p className="mt-4 text-base font-medium leading-7 text-slate-900">{session.turns[0]?.question}</p>
+                    <div className="mt-5 rounded-2xl bg-slate-50 p-4 sm:p-5">
+                      <p className="text-xs font-semibold text-slate-400">{t.feedback.yourAnswer}</p>
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-600">{session.turns[0]?.answer?.trim() || t.feedback.emptyAnswer}</p>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200">
+                    {session.turns.map((turn, index) => (
+                      <div key={`${index}-${turn.question}`} className="py-7 first:pt-6 last:pb-0">
+                        <span className="inline-flex rounded-full bg-primary/8 px-3 py-1 text-xs font-semibold text-primary">{index === 0 ? t.feedback.mainQuestion : t.feedback.followUp(index)}</span>
+                        <p className="mt-4 text-base font-medium leading-7 text-slate-900">{turn.question}</p>
+                        <div className="mt-5 rounded-2xl bg-slate-50 p-4 sm:p-5">
+                          <p className="text-xs font-semibold text-slate-400">{t.feedback.yourAnswer}</p>
+                          <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-600">{turn.answer?.trim() || t.feedback.emptyAnswer}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </details>
           </section>
 
-          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-            <Button onClick={() => window.location.href = "/"} variant="outline" size="lg" className="h-12 w-full rounded-xl border-slate-200 px-6 sm:w-auto">{t.feedback.endPractice}</Button>
-            <Button onClick={() => void restart()} disabled={isRestarting} size="lg" className="h-12 w-full rounded-xl bg-primary px-6 text-primary-foreground hover:bg-primary/90 sm:w-auto"><RotateCcw />{t.feedback.tryAgain}</Button>
+          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className={`text-xs leading-5 ${errorMessage ? "text-amber-700" : "text-slate-400"}`}>{errorMessage || t.feedback.retryHint}</p>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <Button onClick={() => window.location.href = "/"} variant="ghost" size="lg" className="h-12 w-full rounded-xl px-6 text-slate-500 hover:text-slate-700 sm:w-auto">{t.feedback.endPractice}</Button>
+              <Button onClick={() => void restart()} disabled={isRestarting || isRetrying} variant="outline" size="lg" className="h-12 w-full rounded-xl border-slate-200 px-6 sm:w-auto">{t.feedback.tryAgain}</Button>
+              <Button onClick={retry} disabled={isRetrying || isRestarting} size="lg" className="h-12 w-full rounded-xl bg-primary px-6 text-primary-foreground hover:bg-primary/90 sm:w-auto"><RotateCcw />{t.feedback.retryWithAdvice}</Button>
+            </div>
           </div>
         </div>
       </div>
