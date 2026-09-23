@@ -7,6 +7,7 @@ import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
 import { useLanguage } from "@/components/language-provider";
 import { getDifficultyCopy, getModeCopy, getUi } from "@/lib/i18n";
+import { getFramework, getFrameworkCopy, getQuestionType, type FrameworkId } from "@/lib/frameworks";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
@@ -20,6 +21,7 @@ export default function PracticePage() {
   const [aiError, setAiError] = useState("");
   const [isChangingQuestion, setIsChangingQuestion] = useState(false);
   const [isStoppingRecording, setIsStoppingRecording] = useState(false);
+  const [selectedFrameworkChoice, setSelectedFrameworkChoice] = useState<{ key: string; frameworkId: FrameworkId } | null>(null);
   const { language } = useLanguage();
   const trainingLanguage = session?.language === "en" ? "en" : language;
   const t = getUi(trainingLanguage);
@@ -39,6 +41,26 @@ export default function PracticePage() {
   } = useSpeechTranscription(trainingLanguage);
   const modeConfig = getModeConfig(session?.mode ?? "impromptu");
   const modeCopy = session ? getModeCopy(session.mode, trainingLanguage) : getModeCopy("impromptu", trainingLanguage);
+  const framework = modeCopy.framework;
+  const currentLearningTurn = session?.turns[session.turns.length - 1];
+  const currentTask = currentLearningTurn?.task;
+  const learningKey = `${session?.id ?? ""}:${currentLearningTurn?.question ?? ""}`;
+  const questionType = currentLearningTurn?.questionTypeId ? getQuestionType(currentLearningTurn.questionTypeId) : undefined;
+  const questionTypeName = trainingLanguage === "zh" ? questionType?.copy.zh.name : undefined;
+  const recommendedFrameworkId = currentLearningTurn?.recommendedFrameworkId;
+  const persistedFrameworkId = currentLearningTurn?.selectedFrameworkId;
+  const activeFrameworkId = selectedFrameworkChoice?.key === learningKey
+    ? selectedFrameworkChoice.frameworkId
+    : persistedFrameworkId ?? recommendedFrameworkId;
+  const recommendedFramework = recommendedFrameworkId ? getFramework(recommendedFrameworkId) : undefined;
+  const recommendedFrameworkCopy = recommendedFramework ? getFrameworkCopy(recommendedFramework, trainingLanguage) : undefined;
+  const activeFramework = activeFrameworkId ? getFramework(activeFrameworkId) : undefined;
+  const activeFrameworkCopy = activeFramework ? getFrameworkCopy(activeFramework, trainingLanguage) : undefined;
+  const alternativeFrameworks = (currentLearningTurn?.alternativeFrameworkIds ?? []).flatMap((id) => {
+    const item = getFramework(id);
+    const copy = getFrameworkCopy(item, trainingLanguage);
+    return copy ? [{ framework: item, copy }] : [];
+  }).slice(0, 2);
   const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", trainingLanguage);
 
   useEffect(() => {
@@ -193,6 +215,19 @@ export default function PracticePage() {
     setStage("preparing");
   }
 
+  function selectFramework(frameworkId: FrameworkId) {
+    if (!session) return;
+    setSelectedFrameworkChoice({ key: learningKey, frameworkId });
+    const next: PracticeSession = {
+      ...session,
+      turns: session.turns.map((turn, index) => index === session.turns.length - 1
+        ? { ...turn, selectedFrameworkId: frameworkId }
+        : turn),
+    };
+    saveSession(next);
+    setSession(next);
+  }
+
   async function confirmAnswer() {
     if (!session) return;
     const recognizedAnswer = transcript.trim();
@@ -234,11 +269,29 @@ export default function PracticePage() {
                   {Array.from({ length: difficultyCopy.stars }, (_, index) => <Star key={index} className="size-3 fill-current" />)}
                 </span>
               </span>}
+              {session.round === 0 && questionTypeName && <span className="rounded-full border border-primary/15 bg-white px-2.5 py-1 text-xs font-semibold text-primary">{questionTypeName}</span>}
             </div>
-            {session.round === 0 && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-primary/10 bg-primary/5 px-5 py-3 text-sm leading-6 text-primary">{currentTurn.context}</div>}
+            {session.round === 0 && !currentTask && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-primary/10 bg-primary/5 px-5 py-3 text-sm leading-6 text-primary">{currentTurn.context}</div>}
             <h1 className="mx-auto max-w-[900px] text-balance text-[clamp(2.25rem,4.2vw,3rem)] font-bold leading-[1.22] tracking-[-0.035em] text-slate-950">{currentQuestion}</h1>
+            {stage === "preparing" && session.round === 0 && currentTask && <div className="mx-auto mt-5 max-w-2xl rounded-2xl border border-primary/10 bg-primary/5 px-5 py-4 text-left">
+              <div className="grid gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-primary">表达场景</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-700">{currentTask.scenario}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-primary">目标听众</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-700">{currentTask.audience}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-primary">表达目标</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-700">{currentTask.objective}</p>
+                </div>
+              </div>
+            </div>}
 
-            {stage === "preparing" && <div className="mt-12">
+            {stage === "preparing" && <div className="mt-12 flex flex-col">
+              <div className="order-1">
               {session.round === 0 && modeConfig.preparationType === "research" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
                 <BookOpenText className="mx-auto size-9 text-primary" />
                 <p className="mt-4 font-semibold text-slate-950">{t.practice.conceptPrepTitle}</p>
@@ -246,12 +299,67 @@ export default function PracticePage() {
               </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
                 <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
               </div>}
-              <p className="mt-7 text-sm text-slate-400">{session.round === 0 ? modeCopy.preparationHint : session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>
-              <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              </div>
+              <div className="order-2 mt-6">
+              {session.round === 0 && trainingLanguage === "zh" && questionTypeName && activeFrameworkCopy ? <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{activeFrameworkId === recommendedFrameworkId ? "推荐表达框架" : "当前使用框架"}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <p className="text-lg font-semibold text-slate-950">{activeFrameworkCopy.name}</p>
+                    {activeFrameworkId === recommendedFrameworkId ? <span className="rounded-full bg-primary/8 px-2.5 py-1 text-[11px] font-semibold text-primary">推荐</span> : <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">已选择</span>}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">{activeFrameworkCopy.fullName}</p>
+                </div>
+                <p className="mt-4 text-sm leading-6 text-slate-500">{activeFrameworkCopy.description}</p>
+                <ol className="mt-5 space-y-3">
+                  {activeFrameworkCopy.steps.map((step) => (
+                    <li key={`${step.label}-${step.name}`} className="flex gap-3">
+                      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-primary/8 text-xs font-semibold text-primary">{step.label}</span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900">{step.name}</span>
+                        <span className="mt-1 block text-sm leading-6 text-slate-500">{step.instruction}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+
+                {recommendedFrameworkCopy || alternativeFrameworks.length > 0 ? <div className="mt-5 border-t border-slate-100 pt-4">
+                  <p className="text-xs font-semibold text-slate-700">选择表达框架</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                    {recommendedFrameworkId && recommendedFrameworkCopy ? <button type="button" onClick={() => selectFramework(recommendedFrameworkId)} aria-pressed={activeFrameworkId === recommendedFrameworkId} className={`rounded-2xl border p-3 text-left transition ${activeFrameworkId === recommendedFrameworkId ? "border-primary/40 bg-primary/5" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"}`}>
+                      <span className="block text-xs font-semibold text-primary">推荐</span>
+                      <span className="mt-1 block text-sm font-semibold text-slate-900">{recommendedFrameworkCopy.name}</span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500">{recommendedFrameworkCopy.description}</span>
+                      <span className="mt-2 block text-[11px] font-medium text-primary">点击查看并使用</span>
+                    </button> : null}
+                    {alternativeFrameworks.map(({ framework: item, copy }) => (
+                      <button key={item.id} type="button" onClick={() => selectFramework(item.id)} aria-pressed={activeFrameworkId === item.id} className={`rounded-2xl border p-3 text-left transition ${activeFrameworkId === item.id ? "border-primary/40 bg-primary/5" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"}`}>
+                        <span className="block text-xs font-semibold text-slate-400">备选</span>
+                        <span className="mt-1 block text-sm font-semibold text-slate-900">{copy.name}</span>
+                        <span className="mt-1 block text-xs leading-5 text-slate-500">{copy.description}</span>
+                        <span className="mt-2 block text-[11px] font-medium text-primary">点击查看并使用</span>
+                      </button>
+                    ))}
+                  </div>
+                </div> : null}
+              </div> : session.round === 0 && framework ? <div className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+                <p className="text-sm font-semibold text-slate-900">{framework.title}</p>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {framework.steps.map((step, index) => (
+                    <span key={step} className="inline-flex items-center gap-2">
+                      <span className="rounded-full bg-primary/8 px-3 py-1.5 text-sm font-medium text-primary">{step}</span>
+                      {index < framework.steps.length - 1 ? <span aria-hidden className="text-sm text-slate-300">→</span> : null}
+                    </span>
+                  ))}
+                </div>
+              </div> : null}
+              </div>
+              {session.round > 0 && <p className="order-3 mt-7 text-sm text-slate-400">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>}
+              <div className="order-4 mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
                 {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
               </div>
-              {errorMessage && <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
+              {errorMessage && <div className="order-5 mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
 
             {stage === "recording" && <div className="mt-12">

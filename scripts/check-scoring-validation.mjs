@@ -42,6 +42,18 @@ try {
     try { check(); } catch { failed = true; }
     if (!failed) throw new Error("非法评分结果没有被拒绝。");
   }
+  const englishNames = ["Clarity", "Structure", "Evidence", "Follow-up response"];
+  const normalizedEnglish = validateScoringResult({
+    ...valid,
+    dimensions: valid.dimensions.map((item, index) => ({ ...item, name: englishNames[index] })),
+  }, "impromptu");
+  if (normalizedEnglish.dimensions.some((item, index) => item.name !== valid.dimensions[index].name)) {
+    throw new Error("英文维度名称没有被安全归一化。");
+  }
+
+  validateScoringResult({ result: valid }, "impromptu");
+  validateScoringResult({ data: { result: valid } }, "impromptu");
+  validateScoringResult({ data: [valid] }, "impromptu");
   console.log("[scoring validation] PASS");
 } finally {
   await server.close();

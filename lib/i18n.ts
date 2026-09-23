@@ -4,6 +4,11 @@ export type Language = "zh" | "en";
 
 export const LANGUAGES: Language[] = ["zh", "en"];
 
+type FrameworkCopy = {
+  title: string;
+  steps: string[];
+};
+
 type ModeCopy = {
   name: string;
   description: string;
@@ -11,43 +16,48 @@ type ModeCopy = {
   startLabel: string;
   preparationHint: string;
   answerLabel: string;
+  framework?: FrameworkCopy;
 };
 
 const MODE_COPY: Record<PracticeMode, Record<Language, ModeCopy>> = {
   impromptu: {
     zh: {
       name: "即兴表达",
-      description: "快速组织观点，应对开放问题与追问",
-      flowLabel: "看到问题 → 立即表达 → 2 次追问",
+      description: "围绕一个主题快速组织观点，把自己的想法讲清楚",
+      flowLabel: "看到主题 → 组织表达 → 完成评分",
       startLabel: "开始即兴练习",
       preparationHint: "可以从「观点 · 原因 · 例子」开始组织",
       answerLabel: "开始回答",
+      framework: { title: "推荐表达结构", steps: ["观点", "理由", "例子", "总结"] },
     },
     en: {
       name: "Impromptu Speaking",
-      description: "Form an opinion quickly and handle follow-up questions",
-      flowLabel: "Get a topic → speak → 2 follow-ups",
+      description: "Organize your opinion quickly and express it clearly around a topic",
+      flowLabel: "Get a topic → structure → speak → score",
       startLabel: "Start impromptu practice",
       preparationHint: "Try structuring it as view, reason, and example",
       answerLabel: "Start speaking",
+      framework: { title: "Suggested structure", steps: ["Point", "Reason", "Example", "Summary"] },
     },
   },
   concept: {
     zh: {
       name: "概念解释",
-      description: "快速理解陌生概念，并把复杂内容讲清楚",
-      flowLabel: "获得关键词 → 查阅理解 → 解释 → 知识追问",
+      description: "理解一个陌生概念，并尝试用简单的话解释清楚",
+      flowLabel: "获得术语 → 查阅理解 → 解释 → 完成评分",
       startLabel: "开始概念练习",
       preparationHint: "允许查阅资料。理解后，请用自己的语言向完全不了解它的人解释。",
       answerLabel: "开始解释",
+      framework: { title: "推荐表达结构", steps: ["定义", "通俗解释", "举例", "应用 / 边界"] },
     },
     en: {
       name: "Concept Explanation",
-      description: "Understand an unfamiliar concept and explain it clearly",
-      flowLabel: "Get a term → review → explain → follow-ups",
+      description: "Understand an unfamiliar concept and explain it in clear language",
+      flowLabel: "Get a term → review → explain → score",
       startLabel: "Start concept practice",
       preparationHint: "You may look things up. Explain it in your own words to someone who has never heard of it.",
       answerLabel: "Start explaining",
+      framework: { title: "Suggested structure", steps: ["Definition", "Plain explanation", "Example", "Application / boundary"] },
     },
   },
   defense: {

@@ -58,12 +58,151 @@ function repairTotalScore(value: unknown) {
   return candidate;
 }
 
-function normalizeModelResult(value: unknown, expectedMode: PracticeMode) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const candidate = { ...(value as Record<string, unknown>) };
-  delete candidate.type;
-  if (!("mode" in candidate)) candidate.mode = expectedMode;
+function asText(value: unknown) {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string").join(" ");
+  return undefined;
+}
+
+const DIMENSION_SOURCE_KEYS = ["dimensions", "scores", "dimensionScores", "dimension_scores", "criteria"] as const;
+
+function hasScoringShape(value: Record<string, unknown>) {
+  return DIMENSION_SOURCE_KEYS.some((key) => key in value)
+    || "totalScore" in value
+    || "score" in value
+    || "overallScore" in value
+    || "total_score" in value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function unwrapModelResult(value: unknown, depth = 0): unknown {
+  if (depth >= 4) return value;
+  if (Array.isArray(value)) {
+    return value.length === 1 ? unwrapModelResult(value[0], depth + 1) : value;
+  }
+  if (!isRecord(value)) return value;
+  const candidate = value;
+  for (const key of ["result", "data", "evaluation", "feedback", "report", "response"]) {
+    const nested = candidate[key];
+    if (!isRecord(nested) && !Array.isArray(nested)) continue;
+    const unwrapped = unwrapModelResult(nested, depth + 1);
+    if (isRecord(unwrapped) && hasScoringShape(unwrapped)) return unwrapped;
+  }
   return candidate;
+}
+
+const DIMENSION_SOURCE_FIELDS = new Set([
+  "key",
+  "name",
+  "score",
+  "value",
+  "points",
+  "maxScore",
+  "max_score",
+  "diagnosis",
+  "feedback",
+  "comment",
+  "evidence",
+  "reason",
+  "explanation",
+  "quote",
+]);
+
+function preserveUnknownFields(
+  normalized: Record<string, unknown>,
+  source: Record<string, unknown>,
+  ignored: Set<string>,
+) {
+  for (const [key, value] of Object.entries(source)) {
+    if (key === "type" || ignored.has(key) || Object.prototype.hasOwnProperty.call(normalized, key)) continue;
+    normalized[key] = value;
+  }
+  return normalized;
+}
+
+function normalizeDimensions(value: unknown, expectedMode: PracticeMode) {
+  const expected = SCORING_DIMENSIONS[expectedMode];
+  const source = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? expected.map((dimension) => {
+          const record = value as Record<string, unknown>;
+          return record[dimension.key] ?? record[dimension.name];
+        })
+      : [];
+  return source.map((raw, index) => {
+    const item = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const fallback = expected[index];
+    const rawKey = asText(item.key);
+    const rawName = asText(item.name);
+    const keyMatches = rawKey === fallback?.key;
+    const nameMatches = rawName === fallback?.name;
+    const normalized: Record<string, unknown> = {
+      key: keyMatches || !rawKey ? fallback?.key : nameMatches ? fallback?.key : rawKey,
+      name: keyMatches || !rawName ? fallback?.name : nameMatches ? fallback?.name : rawName,
+      score: item.score ?? item.value ?? item.points,
+      maxScore: item.maxScore ?? item.max_score ?? 25,
+      diagnosis: asText(item.diagnosis) ?? asText(item.feedback) ?? asText(item.comment),
+      evidence: asText(item.evidence) ?? asText(item.reason) ?? asText(item.explanation) ?? asText(item.quote),
+    };
+    return preserveUnknownFields(normalized, item, DIMENSION_SOURCE_FIELDS);
+  });
+}
+
+function normalizeModelResult(value: unknown, expectedMode: PracticeMode) {
+  const unwrapped = unwrapModelResult(value);
+  if (!unwrapped || typeof unwrapped !== "object" || Array.isArray(unwrapped)) return unwrapped;
+  const candidate = unwrapped as Record<string, unknown>;
+
+  const normalized: Record<string, unknown> = {
+    mode: asText(candidate.mode) ?? expectedMode,
+    totalScore: candidate.totalScore ?? candidate.score ?? candidate.overallScore ?? candidate.total_score,
+    dimensions: normalizeDimensions(
+      candidate.dimensions
+        ?? candidate.scores
+        ?? candidate.dimensionScores
+        ?? candidate.dimension_scores
+        ?? candidate.criteria,
+      expectedMode,
+    ),
+    summaryTitle: asText(candidate.summaryTitle) ?? asText(candidate.summary_title) ?? asText(candidate.title),
+    summary: asText(candidate.summary) ?? asText(candidate.overallFeedback) ?? asText(candidate.overall_feedback),
+    strength: asText(candidate.strength) ?? asText(candidate.strengths),
+    mainProblem: asText(candidate.mainProblem) ?? asText(candidate.main_problem) ?? asText(candidate.keyIssue) ?? asText(candidate.weakness),
+    nextStep: asText(candidate.nextStep) ?? asText(candidate.next_step) ?? asText(candidate.suggestion) ?? asText(candidate.suggestions),
+  };
+
+  return preserveUnknownFields(normalized, candidate, new Set([
+    "mode",
+    "totalScore",
+    "score",
+    "overallScore",
+    "total_score",
+    "dimensions",
+    "scores",
+    "dimensionScores",
+    "dimension_scores",
+    "criteria",
+    "summaryTitle",
+    "summary_title",
+    "title",
+    "summary",
+    "overallFeedback",
+    "overall_feedback",
+    "strength",
+    "strengths",
+    "mainProblem",
+    "main_problem",
+    "keyIssue",
+    "weakness",
+    "nextStep",
+    "next_step",
+    "suggestion",
+    "suggestions",
+  ]));
 }
 
 export function validateScoringResult(value: unknown, expectedMode: PracticeMode): ScoringResult {

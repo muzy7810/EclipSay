@@ -1,5 +1,10 @@
 import type { Language } from "./i18n";
-import { selectConcept } from "./concept-bank";
+import { selectConcept, selectConceptByType } from "./concept-bank";
+import { getConceptQuestionTypeId } from "./frameworks/concept-types";
+import { buildQuestionLearningMeta, resolveQuestionTypeId } from "./frameworks/selection";
+import { IMPROMPTU_QUESTION_TYPE_IDS, QUESTION_TYPES } from "./frameworks/question-types";
+import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, ImpromptuQuestionTypeId, QuestionTypeId, StepGuidance } from "./frameworks/types";
+import { buildFallbackImpromptuTask, getImpromptuTaskTopic, type ImpromptuTask } from "./impromptu-task";
 export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
@@ -30,6 +35,13 @@ export interface Turn {
   topic?: string;
   context?: string;
   difficulty?: QuestionDifficulty;
+  questionTypeId?: QuestionTypeId;
+  recommendedFrameworkId?: FrameworkId;
+  selectedFrameworkId?: FrameworkId;
+  alternativeFrameworkIds?: FrameworkId[];
+  frameworkSnapshot?: FrameworkSnapshot;
+  guidance?: StepGuidance[];
+  task?: ImpromptuTask;
 }
 
 export interface PracticeSession {
@@ -49,35 +61,35 @@ export const MODES: ModeConfig[] = [
   {
     id: "impromptu",
     name: "即兴表达",
-    description: "快速组织观点，应对开放问题与追问",
-    flowLabel: "看到问题 → 立即表达 → 2 次追问",
+    description: "围绕一个主题快速组织观点，把自己的想法讲清楚",
+    flowLabel: "看到主题 → 组织表达 → 完成评分",
     startLabel: "开始即兴练习",
     preparationType: "timed",
-    preparationSeconds: 30,
+    preparationSeconds: 60,
     followUpPreparationSeconds: 12,
-    followUpCount: 2,
+    followUpCount: 0,
     preparationHint: "可以从「观点 · 原因 · 例子」开始组织",
     answerLabel: "开始回答",
-    conversationStyle: "开放、自然，逐步要求补充论据、例子或回应反方观点。",
+    conversationStyle: "围绕一个主题形成有结构的完整表达，重点检查观点、理由、例子和总结。",
     questionGenerationPrompt: "从广泛主题中生成一个适合即兴表达的开放问题，不限定科技、生活或社会分类。",
-    feedbackPrompt: "分析观点明确度、结构、论据、相关性、重复、逻辑跳跃、追问应对和表达简洁度。",
+    feedbackPrompt: "分析观点明确、结构清晰、论据充分和表达连贯。",
     recommended: true,
   },
   {
     id: "concept",
     name: "概念解释",
-    description: "快速理解陌生概念，并把复杂内容讲清楚",
-    flowLabel: "获得关键词 → 查阅理解 → 解释 → 知识追问",
+    description: "理解一个陌生概念，并尝试用简单的话解释清楚",
+    flowLabel: "获得术语 → 查阅理解 → 解释 → 完成评分",
     startLabel: "开始概念练习",
     preparationType: "research",
     preparationSeconds: 0,
     followUpPreparationSeconds: 12,
-    followUpCount: 2,
+    followUpCount: 0,
     preparationHint: "允许查阅资料。理解后，请用自己的语言向完全不了解它的人解释。",
     answerLabel: "开始解释",
-    conversationStyle: "像认真求知的听众，验证准确性、边界条件、相似概念和现实应用。",
+    conversationStyle: "用清晰语言解释术语，重点覆盖定义、通俗解释、例子和应用边界。",
     questionGenerationPrompt: "从经济、商业、金融、管理、心理、社会、哲学、历史、政治、法律、传播、教育、语言学、计算机、人工智能、数学、统计、物理、生物、环境、医学健康和跨学科通识中选择一个简短术语或名词短语。",
-    feedbackPrompt: "分析概念准确性、关键遗漏、事实错误、通俗程度、例子质量和追问中的理解稳定性。",
+    feedbackPrompt: "分析理解准确、通俗易懂、例子恰当和结构完整。",
   },
   {
     id: "defense",
@@ -109,6 +121,8 @@ export interface PracticeQuestion {
   topic: string;
   difficulty: QuestionDifficulty;
   context?: string;
+  questionTypeId?: QuestionTypeId;
+  task?: ImpromptuTask;
 }
 
 export interface GeneratedQuestion {
@@ -118,6 +132,13 @@ export interface GeneratedQuestion {
   language?: Language;
   context?: string;
   topic?: string;
+  questionTypeId?: QuestionTypeId;
+  recommendedFrameworkId?: FrameworkId;
+  selectedFrameworkId?: FrameworkId;
+  alternativeFrameworkIds?: FrameworkId[];
+  frameworkSnapshot?: FrameworkSnapshot;
+  guidance?: StepGuidance[];
+  task?: ImpromptuTask;
   generationSource?: "ai" | "local-pool" | "fallback";
   fallbackReason?: string;
 }
@@ -144,6 +165,14 @@ export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
     { id: "i18", text: "当多数人的选择可能伤害少数人时，应该如何制定规则？", topic: "社会规则", difficulty: "困难" },
     { id: "i19", text: "企业追求增长和承担社会责任发生冲突时，应优先考虑什么？", topic: "商业伦理", difficulty: "困难" },
     { id: "i20", text: "如果 AI 可以创作优秀作品，人类创作者的价值将体现在哪里？", topic: "文化创作", difficulty: "困难" },
+    { id: "i21", text: "为什么越来越多年轻人选择晚婚？", topic: "社会现象", difficulty: "普通", questionTypeId: "cause_analysis" },
+    { id: "i22", text: "为什么短视频容易让人沉迷？", topic: "媒介", difficulty: "普通", questionTypeId: "cause_analysis" },
+    { id: "i23", text: "如何减少大学生拖延？", topic: "个人成长", difficulty: "普通", questionTypeId: "problem_solution" },
+    { id: "i24", text: "如何看待 AI Agent 的快速发展？", topic: "人工智能", difficulty: "困难", questionTypeId: "trend_analysis" },
+    { id: "i25", text: "讲一次你解决困难的经历。", topic: "个人经历", difficulty: "简单", questionTypeId: "experience_story" },
+    { id: "i26", text: "分享一次失败给你的启发。", topic: "个人经历", difficulty: "普通", questionTypeId: "experience_story" },
+    { id: "i27", text: "什么才算真正的自律？", topic: "个人成长", difficulty: "普通", questionTypeId: "idea_deepening" },
+    { id: "i28", text: "大城市和小城市哪个更适合年轻人？", topic: "职业选择", difficulty: "普通", questionTypeId: "comparison_choice" },
   ],
   concept: [
     { id: "ec01", text: "Inflation", topic: "Economics", difficulty: "简单" },
@@ -191,6 +220,34 @@ export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
   ],
 };
 
+const IMPROMPTU_QUESTION_TYPE_BY_ID: Record<string, QuestionTypeId> = {
+  i01: "opinion_argument",
+  i02: "problem_solution",
+  i03: "comparison_choice",
+  i04: "comparison_choice",
+  i05: "opinion_argument",
+  i06: "opinion_argument",
+  i07: "comparison_choice",
+  i08: "opinion_argument",
+  i09: "comparison_choice",
+  i10: "opinion_argument",
+  i11: "comparison_choice",
+  i12: "opinion_argument",
+  i13: "comparison_choice",
+  i14: "opinion_argument",
+  i15: "opinion_argument",
+  i16: "opinion_argument",
+  i17: "comparison_choice",
+  i18: "problem_solution",
+  i19: "comparison_choice",
+  i20: "idea_deepening",
+};
+
+function questionTypeFor(question: PracticeQuestion, mode: PracticeMode): QuestionTypeId | undefined {
+  if (question.questionTypeId) return question.questionTypeId;
+  if (mode === "impromptu") return IMPROMPTU_QUESTION_TYPE_BY_ID[question.id];
+  return undefined;
+}
 const ENGLISH_QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
   impromptu: [
     { id: "ei01", text: "Should we still value physical books today?", topic: "Reading", difficulty: "简单" },
@@ -261,23 +318,44 @@ function rememberRecentQuestion(mode: PracticeMode, language: Language, difficul
   window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history));
 }
 
-export function drawMainQuestion(mode: PracticeMode, difficulty: QuestionDifficulty, language: Language = "zh"): PracticeQuestion {
+export function drawMainQuestion(
+  mode: PracticeMode,
+  difficulty: QuestionDifficulty,
+  language: Language = "zh",
+  questionTypeId?: QuestionTypeId,
+): PracticeQuestion {
   const history = readRecentQuestions();
   const key = recentQuestionKey(mode, language, difficulty);
   const recent = history[key] ?? [];
+  const requestedType = questionTypeId && QUESTION_TYPES[questionTypeId]?.mode === mode ? questionTypeId : undefined;
+
   if (mode === "concept") {
-    const selected = selectConcept(language, difficulty, recent);
+    const selected = requestedType
+      ? selectConceptByType(language, difficulty, requestedType as ConceptQuestionTypeId, recent)
+      : selectConcept(language, difficulty, recent);
     rememberRecentQuestion(mode, language, difficulty, selected.text);
     return selected;
   }
 
   const bank = language === "en" ? ENGLISH_QUESTION_BANK[mode] : QUESTION_BANK[mode];
   const pool = bank.filter((question) => question.difficulty === difficulty);
-  const available = pool.filter((question) => !recent.includes(question.id));
-  const candidates = available.length ? available : pool;
+  const typedPool = requestedType
+    ? pool.filter((question) => questionTypeFor(question, mode) === requestedType)
+    : pool;
+  const candidatePool = typedPool.length ? typedPool : pool;
+  const available = candidatePool.filter((question) => !recent.includes(question.id));
+  const candidates = available.length ? available : candidatePool;
   const selected = candidates[Math.floor(Math.random() * candidates.length)];
   rememberRecentQuestion(mode, language, difficulty, selected.id);
-  return selected;
+  const selectedQuestionTypeId = questionTypeFor(selected, mode);
+  const task = mode === "impromptu" && language === "zh" && selectedQuestionTypeId && IMPROMPTU_QUESTION_TYPE_IDS.includes(selectedQuestionTypeId as ImpromptuQuestionTypeId)
+    ? buildFallbackImpromptuTask(getImpromptuTaskTopic(selected.id, selected.text), selectedQuestionTypeId as ImpromptuQuestionTypeId)
+    : selected.task;
+  return {
+    ...selected,
+    questionTypeId: selectedQuestionTypeId,
+    task,
+  };
 }
 
 export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDifficulty {
@@ -300,22 +378,55 @@ export async function requestGeneratedQuestion(mode: PracticeMode, language: Lan
     throw new Error(payload.error || "题目生成失败，请重试。");
   }
   const generated = payload as GeneratedQuestion;
-  if (mode === "concept") rememberRecentQuestion(mode, language, generated.difficulty, generated.question);
+  const normalized = withLearningMeta(mode, generated, language);
+
+  if (mode === "concept") rememberRecentQuestion(mode, language, normalized.difficulty, normalized.question);
   if (process.env.NODE_ENV === "development") {
-    console.info("concept_generation_result", {
+    console.info("question_generation_result", {
       requestedLanguage: language,
       requestedDifficulty: difficulty ?? "random",
-      generatedConcept: generated.question,
-      generationSource: generated.generationSource ?? "ai",
-      fallbackReason: generated.fallbackReason ?? null,
+      generatedQuestion: normalized.question,
+      questionTypeId: normalized.questionTypeId ?? null,
+      recommendedFrameworkId: normalized.recommendedFrameworkId ?? null,
+      generationSource: normalized.generationSource ?? "ai",
+      fallbackReason: normalized.fallbackReason ?? null,
     });
   }
-  return generated;
+  return normalized;
+}
+
+function withLearningMeta(mode: PracticeMode, generated: GeneratedQuestion, language: Language): GeneratedQuestion {
+  const resolvedType = generated.questionTypeId
+    ?? (mode === "concept" ? getConceptQuestionTypeId(generated.question, language) : resolveQuestionTypeId(mode));
+  const fallbackMeta = resolvedType ? buildQuestionLearningMeta(resolvedType, language) : null;
+  const resolvedId = generated.questionTypeId ?? fallbackMeta?.questionTypeId;
+  const task = generated.task ?? (
+    mode === "impromptu" && language === "zh" && resolvedId && IMPROMPTU_QUESTION_TYPE_IDS.includes(resolvedId as ImpromptuQuestionTypeId)
+      ? buildFallbackImpromptuTask(generated.question, resolvedId as ImpromptuQuestionTypeId)
+      : undefined
+  );
+  return {
+    ...generated,
+    questionTypeId: generated.questionTypeId ?? fallbackMeta?.questionTypeId,
+    recommendedFrameworkId: generated.recommendedFrameworkId ?? fallbackMeta?.recommendedFrameworkId,
+    alternativeFrameworkIds: generated.alternativeFrameworkIds ?? fallbackMeta?.alternativeFrameworkIds,
+    frameworkSnapshot: generated.frameworkSnapshot ?? fallbackMeta?.frameworkSnapshot,
+    guidance: generated.guidance?.length ? generated.guidance : fallbackMeta?.guidance,
+    task,
+  };
 }
 
 function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty: QuestionDifficulty = chooseRandomDifficulty()): GeneratedQuestion {
   const question = drawMainQuestion(mode, difficulty, language);
-  return { mode, difficulty, question: question.text, context: question.context, topic: question.topic, language, generationSource: "fallback" };
+  return withLearningMeta(mode, {
+    mode,
+    difficulty,
+    question: question.text,
+    context: question.context,
+    topic: question.topic,
+    language,
+    generationSource: "fallback",
+  }, language);
 }
 
 function turnSource(generated: GeneratedQuestion | undefined): Turn["source"] {
@@ -323,9 +434,27 @@ function turnSource(generated: GeneratedQuestion | undefined): Turn["source"] {
   return generated.generationSource === "local-pool" ? "bank" : "ai";
 }
 
+function turnFromGenerated(selected: GeneratedQuestion, source: Turn["source"]): Turn {
+  return {
+    question: selected.question,
+    topic: selected.topic,
+    context: selected.context,
+    difficulty: selected.difficulty,
+    source,
+    questionTypeId: selected.questionTypeId,
+    recommendedFrameworkId: selected.recommendedFrameworkId,
+    selectedFrameworkId: selected.recommendedFrameworkId,
+    alternativeFrameworkIds: selected.alternativeFrameworkIds,
+    frameworkSnapshot: selected.frameworkSnapshot,
+    guidance: selected.guidance,
+    task: selected.task,
+  };
+}
+
 export function createSession(mode: PracticeMode, generated?: GeneratedQuestion, language: Language = "zh"): PracticeSession {
   const modeInfo = getModeConfig(mode);
-  const selected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode, language);
+  const rawSelected = generated?.mode === mode ? generated : fallbackGeneratedQuestion(mode, language);
+  const selected = withLearningMeta(mode, rawSelected, rawSelected.language ?? language);
   const sessionLanguage = selected.language ?? language;
   return {
     id: crypto.randomUUID(),
@@ -336,19 +465,35 @@ export function createSession(mode: PracticeMode, generated?: GeneratedQuestion,
     stage: "preparing",
     round: 0,
     followUpCount: modeInfo.followUpCount,
-    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: turnSource(generated) }],
+    turns: [turnFromGenerated(selected, turnSource(generated))],
     startedAt: new Date().toISOString(),
   };
 }
 
 export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
-  const selected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh", session.difficulty);
+  const rawSelected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.language ?? "zh", session.difficulty);
+  const selected = withLearningMeta(session.mode, rawSelected, rawSelected.language ?? session.language ?? "zh");
   return {
     ...session,
     language: session.language ?? "zh",
     difficulty: selected.difficulty,
-    turns: [{ question: selected.question, topic: selected.topic, context: selected.context, difficulty: selected.difficulty, source: turnSource(generated) }],
+    turns: [turnFromGenerated(selected, turnSource(generated))],
   };
+}
+
+function hydrateTurnMeta(turn: Turn, mode: PracticeMode, language: Language): Turn {
+  if (turn.questionTypeId || mode === "defense") return turn;
+  const questionTypeId = mode === "concept"
+    ? getConceptQuestionTypeId(turn.question, language)
+    : resolveQuestionTypeId(mode);
+  if (!questionTypeId) return turn;
+  const meta = buildQuestionLearningMeta(questionTypeId, language);
+  const task = turn.task ?? (
+    mode === "impromptu" && language === "zh" && IMPROMPTU_QUESTION_TYPE_IDS.includes(questionTypeId as ImpromptuQuestionTypeId)
+      ? buildFallbackImpromptuTask(turn.question, questionTypeId as ImpromptuQuestionTypeId)
+      : undefined
+  );
+  return { ...turn, ...meta, selectedFrameworkId: turn.selectedFrameworkId ?? meta.recommendedFrameworkId, task };
 }
 
 function answerExcerpt(session: PracticeSession) {
@@ -399,7 +544,9 @@ export function createFollowUp(session: PracticeSession): string {
     },
   };
   return templates[session.mode][session.language === "en" ? "en" : "zh"][index](excerpt);
-}export function saveSession(session: PracticeSession) {
+}
+
+export function saveSession(session: PracticeSession) {
   window.sessionStorage.setItem("speakup-session", JSON.stringify(session));
 }
 
@@ -410,7 +557,21 @@ export function loadSession(): PracticeSession | null {
     const parsed = JSON.parse(value) as PracticeSession;
     const modeInfo = MODES.find((mode) => mode.id === parsed.mode);
     if (!modeInfo) return null;
-    return { ...parsed, modeName: modeInfo.name, language: parsed.language === "en" ? "en" : "zh" };
+
+    // V0.2 basic modes are single-turn. Do not resume old in-progress sessions
+    // that were already inside the removed follow-up flow.
+    if (modeInfo.followUpCount === 0 && (parsed.round > 0 || parsed.turns.length > 1)) {
+      return null;
+    }
+
+    const sessionLanguage = parsed.language === "en" ? "en" : "zh";
+    return {
+      ...parsed,
+      modeName: modeInfo.name,
+      language: sessionLanguage,
+      followUpCount: modeInfo.followUpCount,
+      turns: parsed.turns.map((turn) => hydrateTurnMeta(turn, parsed.mode, sessionLanguage)),
+    };
   } catch {
     return null;
   }
