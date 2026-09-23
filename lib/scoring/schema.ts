@@ -3,10 +3,10 @@ import type { PracticeMode } from "../practice-session";
 
 export const SCORING_DIMENSIONS: Record<PracticeMode, Array<{ key: string; name: string }>> = {
   impromptu: [
-    { key: "clarity", name: "观点明确度" },
+    { key: "topic_focus", name: "主题聚焦度" },
     { key: "structure", name: "结构清晰度" },
-    { key: "evidence", name: "论据充分度" },
-    { key: "task_completion", name: "任务完成度" },
+    { key: "content", name: "内容充实度" },
+    { key: "coherence", name: "表达连贯度" },
   ],
   concept: [
     { key: "accuracy", name: "理解准确度" },
@@ -31,6 +31,21 @@ const dimensionSchema = z.object({
   evidence: z.string().trim().min(8).max(360),
 }).strict();
 
+const frameworkDiagnosisStepSchema = z.object({
+  label: z.string().min(1).max(12),
+  name: z.string().min(1).max(60),
+  status: z.enum(["used", "partial", "missing"]),
+  evidence: z.string().trim().max(240),
+  suggestion: z.string().trim().max(240),
+}).strict();
+
+const frameworkDiagnosisSchema = z.object({
+  frameworkId: z.string().min(1).max(60),
+  frameworkName: z.string().min(1).max(80),
+  summary: z.string().trim().min(8).max(240),
+  steps: z.array(frameworkDiagnosisStepSchema).min(1).max(8),
+  nextUse: z.string().trim().min(8).max(300),
+}).strict();
 export const scoringResultSchema = z.object({
   mode: z.enum(["impromptu", "concept", "defense"]),
   totalScore: z.number().int().min(0).max(100),
@@ -40,6 +55,7 @@ export const scoringResultSchema = z.object({
   strength: z.string().trim().max(420),
   mainProblem: z.string().trim().min(8).max(420),
   nextStep: z.string().trim().min(8).max(500),
+  frameworkDiagnosis: frameworkDiagnosisSchema.optional(),
 }).strict();
 
 export type ScoringResult = z.infer<typeof scoringResultSchema>;

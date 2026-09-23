@@ -296,8 +296,8 @@ const UI = {
 
 const SCORING_NAMES: Record<PracticeMode, Record<Language, string[]>> = {
   impromptu: {
-    zh: ["观点明确度", "结构清晰度", "论据充分度", "任务完成度"],
-    en: ["Clarity", "Structure", "Evidence", "Task completion"],
+    zh: ["主题聚焦度", "结构清晰度", "内容充实度", "表达连贯度"],
+    en: ["Topic focus", "Structure", "Content", "Coherence"],
   },
   concept: {
     zh: ["理解准确度", "通俗解释能力", "例子恰当度", "完整度与边界"],

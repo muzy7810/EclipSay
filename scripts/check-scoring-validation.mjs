@@ -7,16 +7,28 @@ try {
     mode: "impromptu",
     totalScore: 60,
     dimensions: [
-      { key: "clarity", name: "观点明确度", score: 15, maxScore: 25, diagnosis: "核心立场出现较晚。", evidence: "主回答后半段才说明自己的判断，前两轮追问后立场才逐渐清楚。" },
+      { key: "topic_focus", name: "主题聚焦度", score: 15, maxScore: 25, diagnosis: "基本围绕主题，但中心信息有短暂摇摆。", evidence: "前半段能够回应主题，但中间转向了与主题关系较弱的内容。" },
       { key: "structure", name: "结构清晰度", score: 15, maxScore: 25, diagnosis: "基本顺序清楚，但衔接较弱。", evidence: "回答能按理由展开，但两个理由之间缺少过渡，听者需要自行连接。" },
-      { key: "evidence", name: "论据充分度", score: 15, maxScore: 25, diagnosis: "例子有了，但因果关系没说透。", evidence: "用户提供了一个具体例子，但没有继续解释这个例子为什么能支持当前观点。" },
-      { key: "task_completion", name: "任务完成度", score: 15, maxScore: 25, diagnosis: "完成了主题表达，但对场景和目标听众的适配有限。", evidence: "表达围绕主题展开，但没有明显调整信息密度和例子来回应目标听众。" },
+      { key: "content", name: "内容充实度", score: 15, maxScore: 25, diagnosis: "有一个相关例子，但支撑仍偏薄。", evidence: "用户提供了一个具体例子，但没有继续解释这个例子为什么能支持核心信息。" },
+      { key: "coherence", name: "表达连贯度", score: 15, maxScore: 25, diagnosis: "整体能理解，但局部衔接和重复较多。", evidence: "观点与理由之间缺少过渡，部分内容重复了前文说法。" },
     ],
     summaryTitle: "观点出现较晚，论证信息增量不足。",
     summary: "回答能够完成基本表达，但核心立场和论据展开仍不够稳定。",
     strength: "主回答能够围绕问题给出立场，没有明显偏离主题。",
     mainProblem: "论据展开不足，几轮回答重复了相近结论。",
     nextStep: "下一次每提出一个理由，都补充一个具体例子和一句因果解释。",
+    frameworkDiagnosis: {
+      frameworkId: "prep",
+      frameworkName: "PREP",
+      summary: "用户体现了观点和例子，但理由展开较弱。",
+      steps: [
+        { label: "P", name: "明确观点", status: "used", evidence: "开头直接说明了自己的立场。", suggestion: "" },
+        { label: "R", name: "解释理由", status: "partial", evidence: "只给出了一个较笼统的原因。", suggestion: "补充原因与结论之间的因果联系。" },
+        { label: "E", name: "具体例子", status: "used", evidence: "用一个具体场景支持了观点。", suggestion: "" },
+        { label: "P", name: "收束观点", status: "missing", evidence: "结尾没有重新回到核心观点。", suggestion: "最后用一句话重申核心判断。" },
+      ],
+      nextUse: "下一次先用一句话明确观点，再展开一个关键理由和一个具体例子，最后完成总结。",
+    },
   };
 
   validateScoringResult(valid, "impromptu");
@@ -36,13 +48,14 @@ try {
     () => validateScoringResult({ ...valid, unexpected: true }, "impromptu"),
     () => validateScoringResult({ ...valid, dimensions: valid.dimensions.map((item, index) => index === 0 ? { ...item, score: 26 } : item) }, "impromptu"),
     () => validateScoringResult(valid, "concept"),
+    () => validateScoringResult({ ...valid, frameworkDiagnosis: { ...valid.frameworkDiagnosis, steps: [{ ...valid.frameworkDiagnosis.steps[0], status: "unknown" }] } }, "impromptu"),
   ];
   for (const check of mustFail) {
     let failed = false;
     try { check(); } catch { failed = true; }
     if (!failed) throw new Error("非法评分结果没有被拒绝。");
   }
-  const englishNames = ["Clarity", "Structure", "Evidence", "Task completion"];
+  const englishNames = ["Topic focus", "Structure", "Content", "Coherence"];
   const normalizedEnglish = validateScoringResult({
     ...valid,
     dimensions: valid.dimensions.map((item, index) => ({ ...item, name: englishNames[index] })),
