@@ -2,12 +2,14 @@ import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
 import { pickConceptQuestionType, selectConceptByType } from "@/lib/concept-bank";
-import { buildConceptGuidance, buildFrameworkGuidance, buildQuestionTypePrompt, getFrameworkSelection, pickImpromptuQuestionType } from "@/lib/frameworks/selection";
+import { buildFrameworkGuidance, buildQuestionTypePrompt, createFrameworkSnapshot, getFrameworkSelection, pickImpromptuQuestionType } from "@/lib/frameworks/selection";
 import type { StepGuidance } from "@/lib/frameworks/types";
+import { getFramework } from "@/lib/frameworks/library";
+import { BASIC_IMPROMPTU_TOPIC_PROMPT, BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFrameworkSnapshot, selectReferenceFrameworkForTopic } from "@/lib/basic-training";
 import { buildFallbackImpromptuTask, getImpromptuTaskGenerationHint, type ImpromptuTask } from "@/lib/impromptu-task";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 
-type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[] };
+type QuestionRequest = { mode?: PracticeMode; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[]; excludeTopics?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
 type DeepSeekErrorResponse = { error?: { code?: string | null; message?: string; type?: string } };
 
@@ -49,6 +51,7 @@ function extractJson(content: string) {
       scenario?: string;
       audience?: string;
       objective?: string;
+      referenceFrameworkId?: string;
       guidance?: Array<{ stepLabel?: string; prompt?: string }>;
     };
   } catch {
@@ -93,6 +96,9 @@ export async function POST(request: Request) {
   if (body.excludeConcepts && (!Array.isArray(body.excludeConcepts) || body.excludeConcepts.length > 36 || body.excludeConcepts.some((value) => typeof value !== "string" || value.length > 100))) {
     return Response.json({ error: "最近题目列表格式不正确。" }, { status: 400 });
   }
+  if (body.excludeTopics && (!Array.isArray(body.excludeTopics) || body.excludeTopics.length > 20 || body.excludeTopics.some((value) => typeof value !== "string" || value.length > 40))) {
+    return Response.json({ error: "最近主题列表格式不正确。" }, { status: 400 });
+  }
 
   const language: Language = body.language === "en" ? "en" : "zh";
   const difficulty = body.difficulty && (body.difficulty === "简单" || body.difficulty === "普通" || body.difficulty === "困难") ? body.difficulty : chooseDifficulty();
@@ -103,7 +109,7 @@ export async function POST(request: Request) {
     const questionTypeId = pickConceptQuestionType(language, difficulty);
     const selected = selectConceptByType(language, difficulty, questionTypeId, excludedConcepts);
     const frameworkSelection = getFrameworkSelection(questionTypeId);
-    const guidance = buildConceptGuidance(selected.text, questionTypeId, language);
+    const frameworkSnapshot = createFrameworkSnapshot(questionTypeId);
     console.info("concept_generation", {
       requestedLanguage: language,
       requestedDifficulty: difficulty,
@@ -119,11 +125,10 @@ export async function POST(request: Request) {
       language,
       difficulty,
       question: selected.text,
-      topic: selected.topic,
+      topic: selected.text,
       questionTypeId,
       recommendedFrameworkId: frameworkSelection.recommendedFrameworkId,
-      alternativeFrameworkIds: frameworkSelection.alternativeFrameworkIds,
-      guidance,
+      frameworkSnapshot,
       generationSource: "local-pool",
       fallbackReason: null,
     });
@@ -134,29 +139,50 @@ export async function POST(request: Request) {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
-  const questionTypeId = body.mode === "impromptu" ? pickImpromptuQuestionType() : undefined;
+  const isBasicImpromptu = body.mode === "impromptu" && language === "zh";
+  // Phase 3.5 keeps the complex task generator in code for a future Mock Speech mode,
+  // but it is no longer part of the basic impromptu path.
+  const isZhImpromptuTask = false;
+  const questionTypeId = body.mode === "impromptu" && !isBasicImpromptu ? pickImpromptuQuestionType() : undefined;
   const questionTypePrompt = questionTypeId ? buildQuestionTypePrompt(questionTypeId) : null;
   const frameworkSelection = questionTypeId ? getFrameworkSelection(questionTypeId) : null;
   const guidanceFallback = questionTypeId ? buildFrameworkGuidance(questionTypeId, language) : [];
-  const isZhImpromptuTask = body.mode === "impromptu" && language === "zh";
   const taskGenerationHint = isZhImpromptuTask && questionTypeId ? getImpromptuTaskGenerationHint(questionTypeId) : null;
+  const basicFrameworkOptions = BASIC_REFERENCE_FRAMEWORK_IDS.map((frameworkId) => {
+    const framework = getFramework(frameworkId);
+    return `${frameworkId}：${framework.copy.zh.name}（${framework.copy.zh.fullName}）`;
+  }).join("\n");
+  const excludedTopics = Array.isArray(body.excludeTopics)
+    ? body.excludeTopics.filter((value): value is string => typeof value === "string").slice(-20)
+    : [];
+  const basicTopicExclusion = isBasicImpromptu && excludedTopics.length
+    ? `最近已经使用过以下主题，请避免重复：${excludedTopics.join("、")}`
+    : "";
   const prompt = [
     `训练模式：${body.mode}`,
     `本次难度：${difficulty}`,
-    `模式要求：${isZhImpromptuTask ? IMPROMPTU_TASK_PROMPT_ZH : MODE_PROMPTS[body.mode]}`,
+    `模式要求：${isBasicImpromptu ? BASIC_IMPROMPTU_TOPIC_PROMPT : isZhImpromptuTask ? IMPROMPTU_TASK_PROMPT_ZH : MODE_PROMPTS[body.mode]}`,
     `难度要求：${difficultyPrompt}`,
-    questionTypePrompt ? `本次题型：${questionTypePrompt.typeName}` : "",
-    questionTypePrompt ? `题型说明：${questionTypePrompt.typeDescription}` : "",
-    questionTypePrompt ? `出题约束：${taskGenerationHint ?? questionTypePrompt.generationHint}` : "",
-    questionTypePrompt ? `推荐框架：${questionTypePrompt.frameworkName}` : "",
-    questionTypePrompt ? `框架步骤：${questionTypePrompt.frameworkSteps}` : "",
+    basicTopicExclusion,
+    ...(isBasicImpromptu ? [
+      "可选参考框架：",
+      basicFrameworkOptions,
+    ] : [
+      questionTypePrompt ? `本次题型：${questionTypePrompt.typeName}` : "",
+      questionTypePrompt ? `题型说明：${questionTypePrompt.typeDescription}` : "",
+      questionTypePrompt ? `出题约束：${taskGenerationHint ?? questionTypePrompt.generationHint}` : "",
+      questionTypePrompt ? `推荐框架：${questionTypePrompt.frameworkName}` : "",
+      questionTypePrompt ? `框架步骤：${questionTypePrompt.frameworkSteps}` : "",
+    ]),
     getQuestionLanguageInstruction(language),
     "生成一道新的训练题，不要解释评分标准。",
-    isZhImpromptuTask
-      ? "只输出 JSON：{\"type\":\"...\",\"topic\":\"...\",\"scenario\":\"...\",\"audience\":\"...\",\"objective\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。topic 必须是主题、命题或讨论议题，不要写成问答句；scenario 必须是真实自然的表达场景；audience 必须明确听众是谁；objective 说明这段表达希望达到什么效果。guidance 是当前任务的简短思考提示，不是完整演讲稿。"
-      : body.mode === "impromptu"
-        ? "只输出 JSON：{\"question\":\"...\",\"context\":\"\",\"topic\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。guidance 是当前题目的思考提示，不是完整答案；每一步只给一个短的思考方向，必须与推荐框架步骤对应，不得直接写出用户要说的完整段落。question 只能包含一个核心问题。"
-        : "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
+    isBasicImpromptu
+      ? "只输出 JSON：{\"topic\":\"...\",\"referenceFrameworkId\":\"...\"}。topic 必须是一个词或简短主题短语，不要写成问句，不要包含场景、听众、目标或分析指令。referenceFrameworkId 必须从给定参考框架中选择一个。"
+      : isZhImpromptuTask
+        ? "只输出 JSON：{\"type\":\"...\",\"topic\":\"...\",\"scenario\":\"...\",\"audience\":\"...\",\"objective\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。topic 必须是主题、命题或讨论议题，不要写成问答句；scenario 必须是真实自然的表达场景；audience 必须明确听众是谁；objective 说明这段表达希望达到什么效果。guidance 是当前任务的简短思考提示，不是完整演讲稿。"
+        : body.mode === "impromptu"
+          ? "只输出 JSON：{\"question\":\"...\",\"context\":\"\",\"topic\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。guidance 是当前题目的思考提示，不是完整答案；每一步只给一个短的思考方向，必须与推荐框架步骤对应，不得直接写出用户要说的完整段落。question 只能包含一个核心问题。"
+          : "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
   ].filter(Boolean).join("\n");
 
   try {
@@ -170,7 +196,7 @@ export async function POST(request: Request) {
           { role: "user", content: prompt },
         ],
         thinking: { type: "disabled" },
-        max_tokens: body.mode === "impromptu" ? 420 : 220,
+        max_tokens: isBasicImpromptu ? 120 : body.mode === "impromptu" ? 420 : 220,
         stream: false,
       }),
       signal: controller.signal,
@@ -190,6 +216,28 @@ export async function POST(request: Request) {
     const payload = await response.json() as DeepSeekResponse;
     const parsed = extractJson(payload.choices?.[0]?.message?.content?.trim() ?? "");
 
+    if (isBasicImpromptu) {
+      const topic = parsed?.topic?.trim() || parsed?.question?.trim();
+      const forbidden = /[?？]|请|假设|你是否|为什么|如何|分析|说服|围绕/;
+      if (!topic || topic.length > 20 || forbidden.test(topic)) {
+        return Response.json({ error: "AI 返回的主题不符合基础即兴要求，请重试。" }, { status: 502 });
+      }
+      const requestedFrameworkId = parsed?.referenceFrameworkId?.trim();
+      const frameworkId = BASIC_REFERENCE_FRAMEWORK_IDS.find((id) => id === requestedFrameworkId)
+        ?? selectReferenceFrameworkForTopic(topic);
+      const frameworkSnapshot = getBasicFrameworkSnapshot(frameworkId);
+      return Response.json({
+        mode: body.mode,
+        language,
+        difficulty,
+        question: topic,
+        topic,
+        recommendedFrameworkId: frameworkId,
+        frameworkSnapshot,
+        generationSource: "ai",
+        fallbackReason: null,
+      });
+    }
     if (isZhImpromptuTask) {
       const topic = parsed?.topic?.trim() || parsed?.question?.trim();
       if (!topic || topic.length > 500) {

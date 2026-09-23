@@ -8,9 +8,10 @@ const server = await createServer({
 });
 
 try {
-  const { CONCEPT_BANK_ZH, pickConceptQuestionType, selectConceptByType } = await server.ssrLoadModule("/lib/concept-bank.ts");
+  const { CONCEPT_BANK_ZH, selectConceptByType } = await server.ssrLoadModule("/lib/concept-bank.ts");
   const { createSession, drawMainQuestion } = await server.ssrLoadModule("/lib/practice-session.ts");
-  const { CONCEPT_QUESTION_TYPE_IDS, IMPROMPTU_QUESTION_TYPE_IDS } = await server.ssrLoadModule("/lib/frameworks/index.ts");
+  const { BASIC_IMPROMPTU_TOPICS, BASIC_REFERENCE_FRAMEWORK_IDS, selectReferenceFrameworkForTopic } = await server.ssrLoadModule("/lib/basic-training.ts");
+  const { CONCEPT_QUESTION_TYPE_IDS, FRAMEWORK_LIBRARY } = await server.ssrLoadModule("/lib/frameworks/index.ts");
 
   const difficulties = ["简单", "普通", "困难"];
   for (const difficulty of difficulties) {
@@ -23,60 +24,36 @@ try {
     }
   }
 
-  const pickedTypes = new Set();
-  for (let index = 0; index < 8; index += 1) {
-    pickedTypes.add(pickConceptQuestionType("zh", "普通", index / 8));
-  }
-  for (const type of CONCEPT_QUESTION_TYPE_IDS) {
-    assert.ok(pickedTypes.has(type), `题型抽取未覆盖：${type}`);
-  }
-
-  const impromptuCases = {
-    opinion_argument: "普通",
-    cause_analysis: "普通",
-    problem_solution: "普通",
-    trend_analysis: "困难",
-    comparison_choice: "普通",
-    experience_story: "普通",
-    idea_deepening: "普通",
-  };
-  for (const [type, difficulty] of Object.entries(impromptuCases)) {
-    assert.ok(IMPROMPTU_QUESTION_TYPE_IDS.includes(type));
-    const question = drawMainQuestion("impromptu", difficulty, "zh", type);
-    assert.equal(question.questionTypeId, type, `即兴题型不匹配：${type}`);
-    assert.ok(question.task?.topic, `缺少演讲主题：${type}`);
-    assert.ok(question.task?.scenario, `缺少表达场景：${type}`);
-    assert.ok(question.task?.audience, `缺少目标听众：${type}`);
-    assert.ok(question.task?.objective, `缺少表达目标：${type}`);
+  for (const difficulty of difficulties) {
+    const topic = drawMainQuestion("impromptu", difficulty, "zh");
+    assert.ok(
+      BASIC_IMPROMPTU_TOPICS.some((item) => item.text === topic.text && item.difficulty === difficulty),
+      `基础即兴主题不在对应难度池：${difficulty}/${topic.text}`,
+    );
+    assert.ok(topic.text.length <= 20, `主题过长：${topic.text}`);
+    assert.ok(!/[?？]/.test(topic.text), `主题不应是问句：${topic.text}`);
+    assert.equal(topic.questionTypeId, undefined);
+    assert.equal(topic.task, undefined);
+    const frameworkId = selectReferenceFrameworkForTopic(topic.text);
+    assert.ok(BASIC_REFERENCE_FRAMEWORK_IDS.includes(frameworkId), `无效参考框架：${frameworkId}`);
+    assert.ok(FRAMEWORK_LIBRARY[frameworkId], `框架库缺少：${frameworkId}`);
   }
 
-  const conceptSession = createSession("concept", {
-    mode: "concept",
-    difficulty: "普通",
-    question: "机会成本",
-  }, "zh");
-  const conceptTurn = conceptSession.turns[0];
-  assert.equal(conceptTurn.questionTypeId, "confusable_concept");
-  assert.equal(conceptTurn.recommendedFrameworkId, "contrast");
-  assert.equal(conceptTurn.selectedFrameworkId, "contrast");
-  assert.equal(conceptTurn.frameworkSnapshot?.id, "contrast");
-  assert.equal(conceptTurn.guidance?.length, 4);
+  const impromptuTurn = createSession("impromptu", undefined, "zh").turns[0];
+  assert.ok(impromptuTurn.question);
+  assert.ok(impromptuTurn.recommendedFrameworkId);
+  assert.ok(impromptuTurn.frameworkSnapshot);
+  assert.equal(impromptuTurn.task, undefined);
+  assert.equal(impromptuTurn.questionTypeId, undefined);
+  assert.equal(impromptuTurn.alternativeFrameworkIds, undefined);
+  assert.equal(impromptuTurn.selectedFrameworkId, undefined);
 
-  const impromptuSession = createSession("impromptu", {
-    mode: "impromptu",
-    difficulty: "普通",
-    question: "大学生是否应该大量使用 AI 完成作业？",
-    questionTypeId: "opinion_argument",
-  }, "zh");
-  const impromptuTurn = impromptuSession.turns[0];
-  assert.equal(impromptuTurn.questionTypeId, "opinion_argument");
-  assert.equal(impromptuTurn.recommendedFrameworkId, "prep");
-  assert.equal(impromptuTurn.frameworkSnapshot?.id, "prep");
-  assert.ok(impromptuTurn.task?.topic);
-  assert.ok(impromptuTurn.task?.scenario);
-  assert.ok(impromptuTurn.task?.audience);
-  assert.ok(impromptuTurn.task?.objective);
-  assert.equal(impromptuTurn.guidance?.length, 4);
+  const conceptTurn = createSession("concept", undefined, "zh").turns[0];
+  assert.ok(conceptTurn.question);
+  assert.ok(conceptTurn.recommendedFrameworkId);
+  assert.ok(conceptTurn.frameworkSnapshot);
+  assert.equal(conceptTurn.alternativeFrameworkIds, undefined);
+  assert.equal(conceptTurn.selectedFrameworkId, undefined);
 
   console.log("[question types] PASS");
 } finally {

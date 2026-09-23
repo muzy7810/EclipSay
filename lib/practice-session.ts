@@ -1,10 +1,11 @@
 import type { Language } from "./i18n";
 import { selectConcept, selectConceptByType } from "./concept-bank";
 import { getConceptQuestionTypeId } from "./frameworks/concept-types";
-import { buildQuestionLearningMeta, resolveQuestionTypeId } from "./frameworks/selection";
-import { IMPROMPTU_QUESTION_TYPE_IDS, QUESTION_TYPES } from "./frameworks/question-types";
-import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, ImpromptuQuestionTypeId, QuestionTypeId, StepGuidance } from "./frameworks/types";
-import { buildFallbackImpromptuTask, getImpromptuTaskTopic, type ImpromptuTask } from "./impromptu-task";
+import { getFrameworkSelection } from "./frameworks/selection";
+import { QUESTION_TYPES } from "./frameworks/question-types";
+import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, QuestionTypeId, StepGuidance } from "./frameworks/types";
+import type { ImpromptuTask } from "./impromptu-task";
+import { getBasicFrameworkSnapshot, selectBasicImpromptuTopic, selectReferenceFrameworkForTopic } from "./basic-training";
 export type PracticeMode = "impromptu" | "concept" | "defense";
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
@@ -329,6 +330,17 @@ export function drawMainQuestion(
   const recent = history[key] ?? [];
   const requestedType = questionTypeId && QUESTION_TYPES[questionTypeId]?.mode === mode ? questionTypeId : undefined;
 
+  if (mode === "impromptu" && language === "zh") {
+    const selected = selectBasicImpromptuTopic(difficulty, recent);
+    rememberRecentQuestion(mode, language, difficulty, selected.text);
+    return {
+      id: selected.id,
+      text: selected.text,
+      topic: selected.text,
+      difficulty,
+    };
+  }
+
   if (mode === "concept") {
     const selected = requestedType
       ? selectConceptByType(language, difficulty, requestedType as ConceptQuestionTypeId, recent)
@@ -347,15 +359,7 @@ export function drawMainQuestion(
   const candidates = available.length ? available : candidatePool;
   const selected = candidates[Math.floor(Math.random() * candidates.length)];
   rememberRecentQuestion(mode, language, difficulty, selected.id);
-  const selectedQuestionTypeId = questionTypeFor(selected, mode);
-  const task = mode === "impromptu" && language === "zh" && selectedQuestionTypeId && IMPROMPTU_QUESTION_TYPE_IDS.includes(selectedQuestionTypeId as ImpromptuQuestionTypeId)
-    ? buildFallbackImpromptuTask(getImpromptuTaskTopic(selected.id, selected.text), selectedQuestionTypeId as ImpromptuQuestionTypeId)
-    : selected.task;
-  return {
-    ...selected,
-    questionTypeId: selectedQuestionTypeId,
-    task,
-  };
+  return selected;
 }
 
 export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDifficulty {
@@ -365,13 +369,22 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
 }
 
 export async function requestGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
+  const isBasicImpromptuRequest = mode === "impromptu" && language === "zh";
   const recent = mode === "concept"
     ? recentConcepts(language, difficulty)
-    : difficulty ? readRecentQuestions()[recentQuestionKey(mode, language, difficulty)] ?? [] : [];
+    : isBasicImpromptuRequest
+      ? readRecentQuestions().impromptu ?? []
+      : difficulty ? readRecentQuestions()[recentQuestionKey(mode, language, difficulty)] ?? [] : [];
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode, language, difficulty, excludeConcepts: mode === "concept" ? recent : undefined }),
+    body: JSON.stringify({
+      mode,
+      language,
+      difficulty,
+      excludeConcepts: mode === "concept" ? recent : undefined,
+      excludeTopics: isBasicImpromptuRequest ? recent : undefined,
+    }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
   if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== language)) {
@@ -380,7 +393,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, language: Lan
   const generated = payload as GeneratedQuestion;
   const normalized = withLearningMeta(mode, generated, language);
 
-  if (mode === "concept") rememberRecentQuestion(mode, language, normalized.difficulty, normalized.question);
+  if (mode === "concept" || isBasicImpromptuRequest) rememberRecentQuestion(mode, language, normalized.difficulty, normalized.question);
   if (process.env.NODE_ENV === "development") {
     console.info("question_generation_result", {
       requestedLanguage: language,
@@ -397,34 +410,35 @@ export async function requestGeneratedQuestion(mode: PracticeMode, language: Lan
 
 function withLearningMeta(mode: PracticeMode, generated: GeneratedQuestion, language: Language): GeneratedQuestion {
   const resolvedType = generated.questionTypeId
-    ?? (mode === "concept" ? getConceptQuestionTypeId(generated.question, language) : resolveQuestionTypeId(mode));
-  const fallbackMeta = resolvedType ? buildQuestionLearningMeta(resolvedType, language) : null;
-  const resolvedId = generated.questionTypeId ?? fallbackMeta?.questionTypeId;
-  const task = generated.task ?? (
-    mode === "impromptu" && language === "zh" && resolvedId && IMPROMPTU_QUESTION_TYPE_IDS.includes(resolvedId as ImpromptuQuestionTypeId)
-      ? buildFallbackImpromptuTask(generated.question, resolvedId as ImpromptuQuestionTypeId)
-      : undefined
-  );
+    ?? (mode === "concept" ? getConceptQuestionTypeId(generated.question, language) : undefined);
+  const recommendedFrameworkId = generated.recommendedFrameworkId
+    ?? (resolvedType ? getFrameworkSelection(resolvedType).recommendedFrameworkId : undefined);
+  const frameworkSnapshot = generated.frameworkSnapshot
+    ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined);
   return {
     ...generated,
-    questionTypeId: generated.questionTypeId ?? fallbackMeta?.questionTypeId,
-    recommendedFrameworkId: generated.recommendedFrameworkId ?? fallbackMeta?.recommendedFrameworkId,
-    alternativeFrameworkIds: generated.alternativeFrameworkIds ?? fallbackMeta?.alternativeFrameworkIds,
-    frameworkSnapshot: generated.frameworkSnapshot ?? fallbackMeta?.frameworkSnapshot,
-    guidance: generated.guidance?.length ? generated.guidance : fallbackMeta?.guidance,
-    task,
+    recommendedFrameworkId,
+    frameworkSnapshot,
   };
 }
 
 function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty: QuestionDifficulty = chooseRandomDifficulty()): GeneratedQuestion {
   const question = drawMainQuestion(mode, difficulty, language);
+  const recommendedFrameworkId = mode === "impromptu" && language === "zh"
+    ? selectReferenceFrameworkForTopic(question.text)
+    : mode === "concept" && question.questionTypeId
+      ? getFrameworkSelection(question.questionTypeId).recommendedFrameworkId
+      : undefined;
+  const frameworkSnapshot = recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined;
   return withLearningMeta(mode, {
     mode,
     difficulty,
     question: question.text,
     context: question.context,
-    topic: question.topic,
+    topic: mode === "defense" ? question.topic : question.text,
     language,
+    recommendedFrameworkId,
+    frameworkSnapshot,
     generationSource: "fallback",
   }, language);
 }
@@ -443,7 +457,6 @@ function turnFromGenerated(selected: GeneratedQuestion, source: Turn["source"]):
     source,
     questionTypeId: selected.questionTypeId,
     recommendedFrameworkId: selected.recommendedFrameworkId,
-    selectedFrameworkId: selected.recommendedFrameworkId,
     alternativeFrameworkIds: selected.alternativeFrameworkIds,
     frameworkSnapshot: selected.frameworkSnapshot,
     guidance: selected.guidance,
@@ -482,18 +495,14 @@ export function replaceMainQuestion(session: PracticeSession, generated?: Genera
 }
 
 function hydrateTurnMeta(turn: Turn, mode: PracticeMode, language: Language): Turn {
-  if (turn.questionTypeId || mode === "defense") return turn;
-  const questionTypeId = mode === "concept"
-    ? getConceptQuestionTypeId(turn.question, language)
-    : resolveQuestionTypeId(mode);
-  if (!questionTypeId) return turn;
-  const meta = buildQuestionLearningMeta(questionTypeId, language);
-  const task = turn.task ?? (
-    mode === "impromptu" && language === "zh" && IMPROMPTU_QUESTION_TYPE_IDS.includes(questionTypeId as ImpromptuQuestionTypeId)
-      ? buildFallbackImpromptuTask(turn.question, questionTypeId as ImpromptuQuestionTypeId)
-      : undefined
-  );
-  return { ...turn, ...meta, selectedFrameworkId: turn.selectedFrameworkId ?? meta.recommendedFrameworkId, task };
+  if (turn.task || turn.questionTypeId || mode === "defense") return turn;
+  const recommendedFrameworkId = mode === "impromptu"
+    ? turn.recommendedFrameworkId ?? selectReferenceFrameworkForTopic(turn.question)
+    : mode === "concept"
+      ? turn.recommendedFrameworkId ?? getFrameworkSelection(getConceptQuestionTypeId(turn.question, language)).recommendedFrameworkId
+      : undefined;
+  const frameworkSnapshot = turn.frameworkSnapshot ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined);
+  return { ...turn, recommendedFrameworkId, frameworkSnapshot };
 }
 
 function answerExcerpt(session: PracticeSession) {
