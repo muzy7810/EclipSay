@@ -5,7 +5,7 @@ import { AlertCircle, ChevronDown, LoaderCircle, MessageSquareQuote, RotateCcw }
 import { Button } from "@/components/ui/button";
 import { getModeCopy, getScoringNames, getUi } from "@/lib/i18n";
 import { createRetrySession, createSession, loadSession, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
-import { validateScoringResult, type ScoringResult } from "@/lib/scoring/schema";
+import { validateEvaluationResult, type EvaluationResult } from "@/lib/scoring/schema";
 
 type ScoreState = "loading" | "ready" | "error";
 
@@ -15,8 +15,8 @@ function scoreStorageKey(sessionId: string) {
 
 export default function FeedbackPage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
-  const [result, setResult] = useState<ScoringResult | null>(null);
-  const [previousResult, setPreviousResult] = useState<ScoringResult | null>(null);
+  const [result, setResult] = useState<EvaluationResult | null>(null);
+  const [previousResult, setPreviousResult] = useState<EvaluationResult | null>(null);
   const [scoreState, setScoreState] = useState<ScoreState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
   const [isRestarting, setIsRestarting] = useState(false);
@@ -43,7 +43,9 @@ export default function FeedbackPage() {
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
-          turns: current.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
+          trainingLanguage: current.trainingLanguage,
+          feedbackLanguage: "zh",
+          turns: current.turns.map((turn) => ({ question: turn.question, answer: turn.answer, deliveryObservation: turn.deliveryObservation })),
           task: current.turns[0]?.task,
           questionTypeId: current.turns[0]?.questionTypeId,
           recommendedFrameworkId: current.turns[0]?.recommendedFrameworkId,
@@ -54,7 +56,7 @@ export default function FeedbackPage() {
       const payload = await response.json().catch(() => ({})) as { result?: unknown; error?: string };
       if (!response.ok || !payload.result) throw new Error(payload.error || t.feedback.errorTitle);
 
-      const parsed = validateScoringResult(payload.result, current.mode);
+      const parsed = validateEvaluationResult(payload.result, current.mode);
       window.sessionStorage.setItem(scoreStorageKey(current.id), JSON.stringify(parsed));
       setResult(parsed);
       setScoreState("ready");
@@ -80,7 +82,7 @@ export default function FeedbackPage() {
       const previousCached = window.sessionStorage.getItem(previousKey);
       if (previousCached) {
         try {
-          setPreviousResult(validateScoringResult(JSON.parse(previousCached), current.mode));
+          setPreviousResult(validateEvaluationResult(JSON.parse(previousCached), current.mode));
         } catch {
           setPreviousResult(null);
         }
@@ -95,7 +97,7 @@ export default function FeedbackPage() {
     const cached = window.sessionStorage.getItem(key);
     if (cached) {
       try {
-        const parsed = validateScoringResult(JSON.parse(cached), current.mode);
+        const parsed = validateEvaluationResult(JSON.parse(cached), current.mode);
         setResult(parsed);
         setScoreState("ready");
         return;
@@ -160,15 +162,19 @@ export default function FeedbackPage() {
     </main>;
   }
 
-  const mainIssueEvidence = result.mainIssueEvidence?.trim() ?? "";
+  const content = result.contentPerformance;
+  const delivery = result.deliveryPerformance;
+  const previousContent = previousResult?.contentPerformance;
+  const previousDelivery = previousResult?.deliveryPerformance;
+  const mainIssueEvidence = content.mainIssueEvidence?.trim() ?? "";
   const isBasicMode = session.mode === "impromptu" || session.mode === "concept";
-  const previousDimensionByKey = new Map(previousResult?.dimensions.map((item) => [item.key, item]) ?? []);
-  const comparisonDelta = previousResult ? result.totalScore - previousResult.totalScore : 0;
+  const previousDimensionByKey = new Map(previousContent?.dimensions.map((item) => [item.key, item]) ?? []);
+  const comparisonDelta = previousContent ? content.totalScore - previousContent.totalScore : 0;
   const comparisonImprovedCount = previousResult
-    ? result.dimensions.filter((item) => item.score > (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
+    ? content.dimensions.filter((item) => item.score > (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
     : 0;
   const comparisonDeclinedCount = previousResult
-    ? result.dimensions.filter((item) => item.score < (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
+    ? content.dimensions.filter((item) => item.score < (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
     : 0;
 
   return (
@@ -183,65 +189,70 @@ export default function FeedbackPage() {
         </header>
 
         <div className="mt-10 space-y-6">
+          <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">综合表现</h2>
           <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_18px_50px_rgba(15,23,42,.056)]">
-            <div className="grid lg:grid-cols-[240px_1fr]">
-              <div className="border-b border-slate-200 bg-primary/5 p-7 sm:p-8 lg:border-b-0 lg:border-r">
+            <div className="grid lg:grid-cols-[210px_1fr]">
+              <div className="border-b border-slate-200 bg-primary/5 p-6 lg:border-b-0 lg:border-r">
                 <p className="text-sm font-medium text-slate-500">{t.feedback.score}</p>
-                <div className="mt-5 flex items-end gap-2">
-                  <span className="text-7xl font-semibold leading-none tracking-[-0.06em] text-primary sm:text-8xl">{result.totalScore}</span>
+                <div className="mt-3 flex items-end gap-2">
+                  <span className="text-6xl font-semibold leading-none tracking-[-0.06em] text-primary">{content.totalScore}</span>
                   <span className="mb-2 text-base text-slate-400">/ 100</span>
                 </div>
-                <span className="mt-7 inline-flex rounded-full border border-primary/15 bg-white px-3 py-1.5 text-xs font-semibold text-primary">{modeName}</span>
+                <span className="mt-5 inline-flex rounded-full border border-primary/15 bg-white px-3 py-1.5 text-xs font-semibold text-primary">{modeName}</span>
               </div>
 
-              <div className="p-7 sm:p-9">
+              <div className="p-6 sm:p-7">
                 <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.feedback.summary}</p>
-                <h1 className="mt-4 text-balance text-2xl font-semibold leading-[1.35] tracking-[-0.025em] text-slate-950 sm:text-[2rem]">{result.summaryTitle}</h1>
-                <p className="mt-4 max-w-3xl text-base leading-7 text-slate-600">{result.summary}</p>
-              </div>
-            </div>
-
-            <div className="border-t border-slate-200 p-6 sm:p-8">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {result.dimensions.map((item, index) => (
-                  <article key={item.key} className="rounded-2xl bg-slate-50/60 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="text-sm font-semibold leading-6 text-slate-900">{dimensionNames[index] ?? item.name}</h3>
-                      <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">{item.score} / {item.maxScore}</span>
-                    </div>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${item.score * 4}%` }} />
-                    </div>
-                    <p className="mt-3 text-sm leading-6 text-slate-600">{item.diagnosis}</p>
-                  </article>
-                ))}
+                <h1 className="mt-3 text-balance text-2xl font-semibold leading-[1.35] tracking-[-0.025em] text-slate-950">{content.summaryTitle}</h1>
+                <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">{content.summary}</p>
               </div>
             </div>
           </section>
 
           <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-amber-700">
-              <MessageSquareQuote className="size-5" />
-              <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">{t.feedback.mainProblem}</h2>
-            </div>
-
-            <div className={`mt-6 grid gap-5 ${mainIssueEvidence ? "lg:grid-cols-2" : ""}`}>
-              <div>
-                <p className="text-base font-medium leading-7 text-slate-900">{result.mainProblem}</p>
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">本轮表现</h2>
+            <div className="mt-6">
+              <h3 className="text-sm font-semibold text-slate-900">内容表现</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {content.dimensions.map((item, index) => (
+                  <article key={item.key} className="rounded-2xl bg-slate-50 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <h4 className="text-sm font-semibold leading-5 text-slate-900">{dimensionNames[index] ?? item.name}</h4>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">{item.score}<span className="text-xs font-normal text-slate-400">/{item.maxScore}</span></span>
+                    </div>
+                    <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-slate-200">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${item.score * 4}%` }} />
+                    </div>
+                    <p className="mt-3 text-sm leading-5 text-slate-600">{item.diagnosis}</p>
+                  </article>
+                ))}
               </div>
-
-              {mainIssueEvidence ? (
-                <div className="rounded-2xl bg-slate-50 p-5">
-                  <p className="text-xs font-semibold text-slate-500">{t.feedback.mainIssueEvidence}</p>
-                  <p className="mt-3 text-sm leading-7 text-slate-700">{mainIssueEvidence}</p>
+            </div>
+            <div className="mt-7 border-t border-slate-200 pt-6">
+            <h3 className="text-sm font-semibold text-slate-900">表达表现</h3>
+            {delivery.status === "available" && delivery.speakingRate && delivery.fluency ? (
+              <>
+                <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <div className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">语速</p><p className="mt-1 text-base font-semibold text-slate-900">{delivery.speakingRate.value} {delivery.speakingRate.unit === "chars_per_minute" ? "字/分钟" : "词/分钟"}</p><p className="text-xs text-slate-400">{delivery.speakingRate.level === "slow" ? "偏慢" : delivery.speakingRate.level === "fast" ? "偏快" : "正常"}</p></div>
+                  <div className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">填充表达</p><p className="mt-1 text-base font-semibold text-slate-900">{delivery.fluency.fillerCount} 次</p></div>
+                  <div className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">重复表达</p><p className="mt-1 text-base font-semibold text-slate-900">{delivery.fluency.repetitionCount} 次</p></div>
+                  <div className="rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">明显停顿</p><p className="mt-1 text-base font-semibold text-slate-900">{delivery.pauseAnalysis?.status === "available" ? `${delivery.pauseAnalysis.significantPauseCount ?? 0} 次` : "暂不可用"}</p></div>
                 </div>
-              ) : null}
+                {delivery.pauseAnalysis?.status === "available" && delivery.pauseAnalysis.source === "sentence" ? <p className="mt-3 text-xs text-slate-400">停顿数据来自句级时间戳，属于粗粒度分析。</p> : null}
+                {delivery.fluency.fillerWords.length ? <p className="mt-3 text-xs text-slate-500">高频填充词：{delivery.fluency.fillerWords.map((item) => `“${item.word}” ×${item.count}`).join("、")}</p> : null}
+                <p className="mt-3 text-sm leading-6 text-slate-500">{delivery.fluency.feedback}</p>
+              </>
+            ) : <p className="mt-4 text-sm leading-6 text-slate-500">这份旧评分没有保存录音时长或原始转写，因此表达表现暂不可分析。</p>}
             </div>
+          </section>
 
-            <div className="mt-5 rounded-2xl border border-primary/15 bg-primary/5 p-5">
-              <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.feedback.nextStep}</p>
-              <p className="mt-3 max-w-4xl text-base leading-7 text-slate-800">{result.nextStep}</p>
+          <section className="rounded-3xl border border-primary/20 bg-white p-6 shadow-[0_12px_36px_rgba(49,70,196,.06)] sm:p-8">
+            <div className="flex items-center gap-2 text-primary"><MessageSquareQuote className="size-5" /><h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">本轮最该改的一件事</h2></div>
+            <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1fr]">
+              <div><p className="text-xs font-semibold text-slate-400">问题</p><p className="mt-2 text-lg font-semibold leading-7 text-slate-900">{content.mainProblem}</p></div>
+              {mainIssueEvidence ? <div><p className="text-xs font-semibold text-slate-400">为什么</p><p className="mt-2 text-sm leading-6 text-slate-600">{mainIssueEvidence}</p></div> : null}
             </div>
+            <div className="mt-5 rounded-2xl bg-primary/5 p-5"><p className="text-xs font-semibold text-primary">下一轮怎么做</p><p className="mt-2 text-base leading-7 text-slate-800">{content.nextStep}</p></div>
           </section>
 
           {previousResult ? (
@@ -259,17 +270,17 @@ export default function FeedbackPage() {
               <div className="mt-7 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
                 <div className="rounded-2xl bg-slate-50 p-4 text-center">
                   <p className="text-xs font-semibold text-slate-400">{t.feedback.comparisonPrevious}</p>
-                  <p className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">{previousResult.totalScore}</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums text-slate-900">{previousContent?.totalScore}</p>
                 </div>
                 <span className="text-xl text-slate-300">→</span>
                 <div className="rounded-2xl bg-primary/5 p-4 text-center">
                   <p className="text-xs font-semibold text-primary">{t.feedback.comparisonCurrent}</p>
-                  <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">{result.totalScore}</p>
+                  <p className="mt-2 text-3xl font-semibold tabular-nums text-primary">{content.totalScore}</p>
                 </div>
               </div>
 
               <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {result.dimensions.map((item, index) => {
+                {content.dimensions.map((item, index) => {
                   const previousScore = previousDimensionByKey.get(item.key)?.score ?? item.score;
                   const delta = item.score - previousScore;
                   return (
@@ -287,7 +298,7 @@ export default function FeedbackPage() {
               <div className="mt-6 grid gap-4 md:grid-cols-3">
                 <div className="rounded-2xl border border-slate-200 p-4">
                   <p className="text-xs font-semibold text-slate-400">{t.feedback.comparisonFirstProblem}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">{previousResult.mainProblem}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{previousContent?.mainProblem}</p>
                 </div>
                 <div className="rounded-2xl border border-primary/15 bg-primary/5 p-4">
                   <p className="text-xs font-semibold text-primary">{t.feedback.comparisonImprovement}</p>
@@ -299,9 +310,20 @@ export default function FeedbackPage() {
                 </div>
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
                   <p className="text-xs font-semibold text-amber-700">{t.feedback.comparisonRemaining}</p>
-                  <p className="mt-2 text-sm leading-6 text-slate-700">{result.mainProblem}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{content.mainProblem}</p>
                 </div>
               </div>
+
+              {delivery.status === "available" && previousDelivery?.status === "available" ? (
+                <div className="mt-6 border-t border-slate-200 pt-6">
+                  <p className="text-sm font-semibold text-slate-900">表达表现变化</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {delivery.speakingRate && previousDelivery.speakingRate ? <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs text-slate-500">语速</p><p className="mt-2 font-semibold text-slate-900">{previousDelivery.speakingRate.value} → {delivery.speakingRate.value} {delivery.speakingRate.unit === "chars_per_minute" ? "字/分钟" : "词/分钟"}</p></div> : null}
+                    {delivery.fluency && previousDelivery.fluency ? <><div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs text-slate-500">填充表达</p><p className="mt-2 font-semibold text-slate-900">{previousDelivery.fluency.fillerCount} → {delivery.fluency.fillerCount}</p></div><div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs text-slate-500">重复表达</p><p className="mt-2 font-semibold text-slate-900">{previousDelivery.fluency.repetitionCount} → {delivery.fluency.repetitionCount}</p></div></> : null}
+                    {delivery.pauseAnalysis?.status === "available" && previousDelivery.pauseAnalysis?.status === "available" ? <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs text-slate-500">明显停顿</p><p className="mt-2 font-semibold text-slate-900">{previousDelivery.pauseAnalysis.significantPauseCount ?? 0} → {delivery.pauseAnalysis.significantPauseCount ?? 0}</p><p className="mt-1 text-xs text-slate-500">最长 {((previousDelivery.pauseAnalysis.longestPauseMs ?? 0) / 1000).toFixed(1)}s → {((delivery.pauseAnalysis.longestPauseMs ?? 0) / 1000).toFixed(1)}s</p></div> : null}
+                  </div>
+                </div>
+              ) : null}
             </section>
           ) : null}
 
@@ -342,8 +364,8 @@ export default function FeedbackPage() {
             </details>
           </section>
 
-          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className={`text-xs leading-5 ${errorMessage ? "text-amber-700" : "text-slate-400"}`}>{errorMessage || t.feedback.retryHint}</p>
+          <div className="flex flex-col gap-3 pt-2 sm:items-end">
+            {errorMessage ? <p className="text-xs leading-5 text-amber-700">{errorMessage}</p> : null}
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button onClick={() => window.location.href = "/"} variant="ghost" size="lg" className="h-12 w-full rounded-xl px-6 text-slate-500 hover:text-slate-700 sm:w-auto">{t.feedback.endPractice}</Button>
               <Button onClick={() => void restart()} disabled={isRestarting || isRetrying} variant="outline" size="lg" className="h-12 w-full rounded-xl border-slate-200 px-6 sm:w-auto">{t.feedback.tryAgain}</Button>

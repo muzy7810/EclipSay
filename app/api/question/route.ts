@@ -2,10 +2,10 @@ import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
 import type { Language } from "@/lib/i18n";
 import { getQuestionLanguageInstruction } from "@/lib/prompt-language";
 import { pickConceptQuestionType, selectConceptByType } from "@/lib/concept-bank";
-import { buildFrameworkGuidance, buildQuestionTypePrompt, createFrameworkSnapshot, getFrameworkSelection, pickImpromptuQuestionType } from "@/lib/frameworks/selection";
+import { buildFrameworkGuidance, buildQuestionTypePrompt, getFrameworkSelection, pickImpromptuQuestionType } from "@/lib/frameworks/selection";
 import type { StepGuidance } from "@/lib/frameworks/types";
 import { getFramework } from "@/lib/frameworks/library";
-import { BASIC_IMPROMPTU_TOPIC_PROMPT, BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFrameworkSnapshot, selectReferenceFrameworkForTopic } from "@/lib/basic-training";
+import { BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFrameworkSnapshot, getBasicImpromptuTopicPrompt, selectReferenceFrameworkForTopic } from "@/lib/basic-training";
 import { buildFallbackImpromptuTask, getImpromptuTaskGenerationHint, type ImpromptuTask } from "@/lib/impromptu-task";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 
@@ -17,6 +17,14 @@ const MODE_PROMPTS: Record<PracticeMode, string> = {
   impromptu: "生成一个适合即兴表达的开放问题。主题范围要广，重点是让用户快速形成观点并给出理由。不要生成知识问答题。",
   concept: "从经济学、商业、金融、管理、市场营销、心理学、社会学、哲学、历史、政治学、法律、传播学、教育、语言学、计算机、人工智能、数学、统计、物理、生物、环境、医学健康、文化艺术和跨学科通识中，选择一个适合费曼式表达训练的简短术语或名词短语。只输出术语本身作为 question，不要把它写成完整问句、解释指令或例子。中文术语通常 2—8 个汉字，英文术语通常 1—5 个单词。禁止问号、请解释、什么是、为什么、如何理解、举例说明，以及 What is、Explain、Why、How、Describe 等句式。context 使用空字符串，topic 写该术语所属领域。",
   defense: "生成一道通用求职面试主问题。系统完全不知道用户的简历、实习、项目、社团、比赛、获奖或工作经历，因此题目必须对任何真实背景都可回答，不得预设用户拥有某段经历、职责、成果或动机。允许用户从自己的学习、课程项目、社团、学生工作、实习、兼职、个人项目等真实经历中自行选择素材。问题要像真实面试官，不要做成泛泛的“谈谈你的看法”。优先覆盖自我介绍、经历说明、动机、行为经历、问题解决、团队合作、学习能力、沟通能力、职业选择。每次只生成一个核心问题，不得同时堆叠多个问题。context 写简短面试场景，question 只写一个面试官问题。",
+  speech: `生成一个具体、真实、可展开的模拟演讲沟通任务 Brief，而不是笼统作文题。
+background 必须用简洁但具体的事实交代：用户角色、组织或场景、发生的事件或变化、原来与现在的差异、现实矛盾或限制、听众当前反应，以及为什么现在需要讲话。自然选择其中 4—6 项，不要机械列清单，也不要写成完整案例文章。
+禁止“你所在的公司最近调整业务”“行业发生变化”“新员工加入部门”“公司采用 AI”等空壳背景。公司、部门、产品、政策、流程、客户或行业一旦出现，就说明其具体类型、业务或变化内容。可以使用虚构但可信的组织，不要求真实公司名。
+audience 不得只写员工、客户、学生或居民；必须说明其与事件的关系、已有经验、当前顾虑或需要承担的后果。
+objective 必须描述演讲结束后希望听众理解、相信、感受到或愿意采取的变化，不能只写“介绍、说明、分享”。
+question 是以“请……”开头的一句简短任务，不重复背景、听众、目标和时长。Speech 必须包含角色、场景、听众和沟通目的，否则应属于即兴表达而非模拟演讲。
+任务至少支持 3 个自然展开方向，但只提供事实、冲突、角色、限制和听众状态；不得替用户写完整论点、结构、标准答案或可直接照读的演讲稿。
+场景要多样且适合普通大学生或年轻职场用户理解，可覆盖企业、创业、学校、学生组织、社区、公益、客户沟通、项目汇报、培训、主持、礼仪讲话、危机说明、方案提案、复盘、服务业、科技、零售、餐饮、教育、内容、跨境业务与公共服务。不要长期集中在公司开会和政策宣讲，也不要制造离谱职业。`,
 };
 
 const IMPROMPTU_TASK_PROMPT_ZH = "你不是在生成一道问答题。你正在生成一个完整的即兴演讲任务。任务必须让用户在一个具体场景中、面对明确的目标听众，围绕一个主题完成一段即兴表达。topic 默认采用主题、命题或讨论议题形式，不要默认使用“你认为……吗？”“你觉得……？”“你会如何……？”等问答式结构。scenario 必须真实、自然、有代入感。audience 必须明确用户正在对谁讲话。objective 必须说明这段表达希望达到什么效果，例如说服、解释、分享、分析、引发思考、提出建议或讲述经历。";
@@ -33,8 +41,8 @@ const INTERVIEW_DIFFICULTY_PROMPTS: Record<QuestionDifficulty, string> = {
 };
 
 function chooseDifficulty(randomValue = Math.random()): QuestionDifficulty {
-  if (randomValue < 0.3) return "简单";
-  if (randomValue < 0.7) return "普通";
+  if (randomValue < 1 / 3) return "简单";
+  if (randomValue < 2 / 3) return "普通";
   return "困难";
 }
 
@@ -51,6 +59,11 @@ function extractJson(content: string) {
       scenario?: string;
       audience?: string;
       objective?: string;
+      background?: string;
+      duration?: string;
+      speechDurationSeconds?: number;
+      interactionMode?: string;
+      maxFollowUps?: number;
       referenceFrameworkId?: string;
       guidance?: Array<{ stepLabel?: string; prompt?: string }>;
     };
@@ -77,6 +90,23 @@ function publicErrorMessage(status: number) {
   if (status === 402) return "AI 服务余额不足，请稍后再试。";
   if (status === 429) return "题目生成请求较多，请稍后再试。";
   return "题目暂时没有生成成功，请重试。";
+}
+
+function nearestDuration(value: unknown, allowed: readonly number[]) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return allowed.reduce((nearest, candidate) => Math.abs(candidate - value) < Math.abs(nearest - value) ? candidate : nearest);
+}
+
+function speechDurationLabel(seconds: number, language: Language) {
+  const ranges: Record<number, [string, string]> = {
+    60: ["45—60 秒", "45–60 seconds"],
+    90: ["60—90 秒", "60–90 seconds"],
+    120: ["1.5—2 分钟", "1.5–2 minutes"],
+    180: ["2—3 分钟", "2–3 minutes"],
+    240: ["3—4 分钟", "3–4 minutes"],
+    300: ["4—5 分钟", "4–5 minutes"],
+  };
+  return ranges[seconds]?.[language === "en" ? 1 : 0] ?? (language === "en" ? `${seconds} seconds` : `${seconds} 秒`);
 }
 
 export async function POST(request: Request) {
@@ -109,7 +139,7 @@ export async function POST(request: Request) {
     const questionTypeId = pickConceptQuestionType(language, difficulty);
     const selected = selectConceptByType(language, difficulty, questionTypeId, excludedConcepts);
     const frameworkSelection = getFrameworkSelection(questionTypeId);
-    const frameworkSnapshot = createFrameworkSnapshot(questionTypeId);
+    const frameworkSnapshot = getBasicFrameworkSnapshot(frameworkSelection.recommendedFrameworkId, language);
     console.info("concept_generation", {
       requestedLanguage: language,
       requestedDifficulty: difficulty,
@@ -139,7 +169,7 @@ export async function POST(request: Request) {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
-  const isBasicImpromptu = body.mode === "impromptu" && language === "zh";
+  const isBasicImpromptu = body.mode === "impromptu";
   // Phase 3.5 keeps the complex task generator in code for a future Mock Speech mode,
   // but it is no longer part of the basic impromptu path.
   const isZhImpromptuTask = false;
@@ -150,18 +180,42 @@ export async function POST(request: Request) {
   const taskGenerationHint = isZhImpromptuTask && questionTypeId ? getImpromptuTaskGenerationHint(questionTypeId) : null;
   const basicFrameworkOptions = BASIC_REFERENCE_FRAMEWORK_IDS.map((frameworkId) => {
     const framework = getFramework(frameworkId);
-    return `${frameworkId}：${framework.copy.zh.name}（${framework.copy.zh.fullName}）`;
+    const copy = framework.copy[language] ?? framework.copy.zh;
+    return `${frameworkId}: ${copy.name} (${copy.fullName})`;
   }).join("\n");
   const excludedTopics = Array.isArray(body.excludeTopics)
     ? body.excludeTopics.filter((value): value is string => typeof value === "string").slice(-20)
     : [];
   const basicTopicExclusion = isBasicImpromptu && excludedTopics.length
-    ? `最近已经使用过以下主题，请避免重复：${excludedTopics.join("、")}`
+    ? language === "en"
+      ? `Avoid repeating these recently used topics: ${excludedTopics.join(", ")}.`
+      : `最近已经使用过以下主题，请避免重复：${excludedTopics.join("、")}`
     : "";
   const prompt = [
     `训练模式：${body.mode}`,
     `本次难度：${difficulty}`,
-    `模式要求：${isBasicImpromptu ? BASIC_IMPROMPTU_TOPIC_PROMPT : isZhImpromptuTask ? IMPROMPTU_TASK_PROMPT_ZH : MODE_PROMPTS[body.mode]}`,
+    `模式要求：${isBasicImpromptu ? getBasicImpromptuTopicPrompt(language) : isZhImpromptuTask ? IMPROMPTU_TASK_PROMPT_ZH : MODE_PROMPTS[body.mode]}`,
+    body.mode === "speech" ? `任务完整性与时长设置：background、audience、objective 必须构成同一条因果链：具体事件影响具体听众，听众因此产生认知、情绪或利益问题，用户才需要讲话并促成沟通结果。
+演讲时长必须由信息量、目标数量、听众复杂度、是否解释方案、回应顾虑、涉及事实数量及是否 Q&A 共同决定：
+- 45—90 秒：欢迎、感谢、开场、简短通知、简单说明或动员。
+- 90—120 秒：单一问题说明、简单变化解释、工作情况或经验分享。
+- 120—180 秒：客户沟通、内部宣讲、流程变化、培训分享、中等工作汇报或需回应 1—2 个顾虑。
+- 180—300 秒：仅用于确有足够素材的项目方案、商业提案、产品路演、改革方案或复杂决策建议。
+大部分任务应为 60—180 秒。speechDurationSeconds 从 60、90、120、180、240、300 中选择。准备阶段不限时，不要生成准备时长，也不要通过增加无关背景来凑演讲时长。
+duration 是与 speechDurationSeconds 一致的用户可读文本。
+
+听众互动设置：根据具体 topic、演讲类型、background、audience 和 objective 判断，而不是只按题目名称套规则。
+- none：现实中通常不会自然进入问答，如欢迎、开幕、闭幕、感谢、祝酒、告别、纪念或简短仪式讲话；maxFollowUps 必须为 0。
+- optional：现实中可能互动，也可能没有，如经验分享、内部培训、课堂或主题分享；maxFollowUps 为 0–1，表示上限而非必须完成。
+- qa：现实中通常有明确问答、质询或讨论，如方案汇报、产品或商业提案、工作汇报、改革宣讲、决策建议、路演或专业培训答疑；maxFollowUps 为 1–3，表示上限而非必须问满。
+真实性优先。不要为了训练流程强行把礼仪性致辞设置为可互动。
+
+返回前在内部完成但不要输出检查过程：
+1. Specificity：抽象实体是否都有具体含义，是否仍有空壳背景。
+2. Expandability：是否至少支持 3 个自然展开方向。
+3. Reality：角色、场景、听众和职责是否真实一致。
+4. Information Boundary：素材是否充分，同时没有替用户写出演讲答案。
+5. Duration：素材是否真的支撑标注时长；不足就缩短时长，不要灌水。` : "",
     `难度要求：${difficultyPrompt}`,
     basicTopicExclusion,
     ...(isBasicImpromptu ? [
@@ -177,12 +231,16 @@ export async function POST(request: Request) {
     getQuestionLanguageInstruction(language),
     "生成一道新的训练题，不要解释评分标准。",
     isBasicImpromptu
-      ? "只输出 JSON：{\"topic\":\"...\",\"referenceFrameworkId\":\"...\"}。topic 必须是一个词或简短主题短语，不要写成问句，不要包含场景、听众、目标或分析指令。referenceFrameworkId 必须从给定参考框架中选择一个。"
+      ? language === "en"
+        ? "Return only JSON: {\"topic\":\"...\",\"referenceFrameworkId\":\"...\"}. topic must be one short English noun phrase, not a question, and must not include a scenario, audience, objective, or instruction. referenceFrameworkId must be one of the provided framework IDs."
+        : "只输出 JSON：{\"topic\":\"...\",\"referenceFrameworkId\":\"...\"}。topic 必须是一个词或简短主题短语，不要写成问句，不要包含场景、听众、目标或分析指令。referenceFrameworkId 必须从给定参考框架中选择一个。"
       : isZhImpromptuTask
         ? "只输出 JSON：{\"type\":\"...\",\"topic\":\"...\",\"scenario\":\"...\",\"audience\":\"...\",\"objective\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。topic 必须是主题、命题或讨论议题，不要写成问答句；scenario 必须是真实自然的表达场景；audience 必须明确听众是谁；objective 说明这段表达希望达到什么效果。guidance 是当前任务的简短思考提示，不是完整演讲稿。"
         : body.mode === "impromptu"
           ? "只输出 JSON：{\"question\":\"...\",\"context\":\"\",\"topic\":\"...\",\"guidance\":[{\"stepLabel\":\"P\",\"prompt\":\"...\"}]}。guidance 是当前题目的思考提示，不是完整答案；每一步只给一个短的思考方向，必须与推荐框架步骤对应，不得直接写出用户要说的完整段落。question 只能包含一个核心问题。"
-          : "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。即兴表达和概念解释的 context 使用空字符串；模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
+          : body.mode === "speech"
+            ? "只输出 JSON：{\"question\":\"...\",\"background\":\"...\",\"audience\":\"...\",\"objective\":\"...\",\"duration\":\"...\",\"speechDurationSeconds\":120,\"topic\":\"...\",\"interactionMode\":\"none|optional|qa\",\"maxFollowUps\":0}。不要输出 preparationDuration 或任何准备时长，准备阶段不限时。question 必须是一句简短任务，中文建议 8—30 个字，英文建议 3—14 个单词；不得把 background、audience、objective 或 duration 重复写进 question。background 提供具体事实素材，并为必要的行业或专业术语补充普通用户能理解的上下文，但不要把任务变成冷门知识考试。audience 提供真实处境，objective 描述沟通结果。duration 必须与 speechDurationSeconds 一致。interactionMode 与 maxFollowUps 必须符合场景判断规则。"
+            : "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
   ].filter(Boolean).join("\n");
 
   try {
@@ -192,11 +250,11 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
         messages: [
-          { role: "system", content: "你是中文表达训练产品的出题教练。严格区分三种训练模式，并按照指定难度控制题目的认知负荷。" },
+          { role: "system", content: "你是表达训练产品的出题教练。严格区分各训练模式，并按照指定难度控制题目的认知负荷。" },
           { role: "user", content: prompt },
         ],
         thinking: { type: "disabled" },
-        max_tokens: isBasicImpromptu ? 120 : body.mode === "impromptu" ? 420 : 220,
+        max_tokens: isBasicImpromptu ? 120 : body.mode === "impromptu" ? 420 : body.mode === "speech" ? 700 : 220,
         stream: false,
       }),
       signal: controller.signal,
@@ -218,14 +276,17 @@ export async function POST(request: Request) {
 
     if (isBasicImpromptu) {
       const topic = parsed?.topic?.trim() || parsed?.question?.trim();
-      const forbidden = /[?？]|请|假设|你是否|为什么|如何|分析|说服|围绕/;
-      if (!topic || topic.length > 20 || forbidden.test(topic)) {
+      const forbidden = language === "en"
+        ? /[?？]|\b(what|explain|why|how|describe|analyze|persuade|imagine|discuss)\b/i
+        : /[?？]|请|假设|你是否|为什么|如何|分析|说服|围绕/;
+      const maxTopicLength = language === "en" ? 60 : 20;
+      if (!topic || topic.length > maxTopicLength || forbidden.test(topic)) {
         return Response.json({ error: "AI 返回的主题不符合基础即兴要求，请重试。" }, { status: 502 });
       }
       const requestedFrameworkId = parsed?.referenceFrameworkId?.trim();
       const frameworkId = BASIC_REFERENCE_FRAMEWORK_IDS.find((id) => id === requestedFrameworkId)
-        ?? selectReferenceFrameworkForTopic(topic);
-      const frameworkSnapshot = getBasicFrameworkSnapshot(frameworkId);
+        ?? selectReferenceFrameworkForTopic(topic, language);
+      const frameworkSnapshot = getBasicFrameworkSnapshot(frameworkId, language);
       return Response.json({
         mode: body.mode,
         language,
@@ -266,6 +327,57 @@ export async function POST(request: Request) {
         recommendedFrameworkId: frameworkSelection.recommendedFrameworkId,
         alternativeFrameworkIds: frameworkSelection.alternativeFrameworkIds,
         guidance,
+        generationSource: "ai",
+        fallbackReason: null,
+      });
+    }
+
+    if (body.mode === "speech") {
+      const question = parsed?.question?.trim();
+      const background = (parsed?.background ?? parsed?.scenario ?? parsed?.context)?.trim();
+      const audience = parsed?.audience?.trim();
+      const objective = parsed?.objective?.trim();
+      const interactionMode = parsed?.interactionMode;
+      const maxFollowUps = parsed?.maxFollowUps;
+      const requestedSpeechDuration = nearestDuration(parsed?.speechDurationSeconds, [60, 90, 120, 180, 240, 300]);
+      let speechDurationSeconds = requestedSpeechDuration;
+      if (speechDurationSeconds && interactionMode === "none") speechDurationSeconds = Math.min(speechDurationSeconds, 90);
+      if (speechDurationSeconds && interactionMode === "qa" && typeof maxFollowUps === "number") {
+        if (maxFollowUps >= 3) speechDurationSeconds = Math.max(speechDurationSeconds, 240);
+        else if (maxFollowUps >= 2) speechDurationSeconds = Math.max(speechDurationSeconds, 180);
+      }
+      const duration = speechDurationSeconds ? speechDurationLabel(speechDurationSeconds, language) : parsed?.duration?.trim();
+      const topic = parsed?.topic?.trim() || question;
+      const maxQuestionLength = language === "en" ? 100 : 40;
+      const validSpeechDuration = typeof speechDurationSeconds === "number";
+      const validInteraction = interactionMode === "none"
+        ? maxFollowUps === 0
+        : interactionMode === "optional"
+          ? Number.isInteger(maxFollowUps) && maxFollowUps! >= 0 && maxFollowUps! <= 1
+          : interactionMode === "qa"
+            ? Number.isInteger(maxFollowUps) && maxFollowUps! >= 1 && maxFollowUps! <= 3
+            : false;
+      if (!question || question.length > maxQuestionLength || !background || !audience || !objective || !duration || !topic || !validSpeechDuration || !validInteraction) {
+        return Response.json({ error: "AI 返回的演讲任务结构不完整，请重试。" }, { status: 502 });
+      }
+      const task: ImpromptuTask = {
+        topic,
+        scenario: background,
+        audience,
+        objective,
+        duration,
+        speechDurationSeconds,
+        interactionMode: interactionMode as NonNullable<ImpromptuTask["interactionMode"]>,
+        maxFollowUps,
+      };
+      return Response.json({
+        mode: body.mode,
+        language,
+        difficulty,
+        question,
+        context: background,
+        topic,
+        task,
         generationSource: "ai",
         fallbackReason: null,
       });

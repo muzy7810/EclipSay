@@ -44,15 +44,27 @@ const scenarios = [
       { question: "什么条件下利大于弊？", answer: "条件合适时利大于弊，不合适时弊大于利，关键还是每个人情况不一样，所以不能确定。" },
     ],
   },
+  {
+    name: "面向新员工的流程介绍",
+    mode: "speech",
+    difficulty: "简单",
+    task: { topic: "介绍入职流程", scenario: "部门晨会", audience: "刚入职的新员工", objective: "让听众知道第一周要完成什么", duration: "2—4 分钟", interactionMode: "none", maxFollowUps: 0 },
+    turns: [
+      { question: "请向刚入职的新同事介绍第一周的工作流程。", answer: "欢迎大家加入团队。第一天先完成账号和权限配置，并认识直属负责人；前三天跟着同事完成一次真实任务；周五前和负责人确认本月目标。如果权限或任务不清楚，请先在团队群说明具体卡点。" },
+    ],
+  },
 ];
 
 const expectedDimensions = {
   impromptu: ["主题聚焦度", "结构清晰度", "内容充实度", "表达连贯度"],
   concept: ["理解准确度", "通俗解释能力", "例子恰当度", "完整度与边界"],
   defense: ["回答质量", "结构与逻辑", "可信度与个人贡献", "追问应对"],
+  speech: ["任务完成度", "结构与推进", "听众与目标意识", "内容与回应质量"],
 };
 
 function validate(result, expectedMode) {
+  if (result?.schemaVersion !== 2 || !result.contentPerformance || !result.deliveryPerformance) throw new Error("双层评分结构错误。");
+  result = result.contentPerformance;
   if (!result || result.mode !== expectedMode || !Number.isInteger(result.totalScore)) throw new Error("评分基础字段错误。");
   if (!Array.isArray(result.dimensions) || result.dimensions.length !== 4) throw new Error("评分维度数量错误。");
   const sum = result.dimensions.reduce((value, item) => value + item.score, 0);
@@ -77,8 +89,8 @@ async function score(scenario) {
   const payload = await response.json();
   if (!response.ok || !payload.result) throw new Error(`${scenario.name}失败：${payload.error || response.status}`);
   validate(payload.result, scenario.mode);
-  console.log(`[${scenario.mode}] ${scenario.name}: ${payload.result.totalScore}/100`);
-  return payload.result;
+  console.log(`[${scenario.mode}] ${scenario.name}: ${payload.result.contentPerformance.totalScore}/100`);
+  return payload.result.contentPerformance;
 }
 
 const first = await score(scenarios[0]);

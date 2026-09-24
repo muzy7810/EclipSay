@@ -4,12 +4,14 @@ import { getScoringLanguageInstruction } from "../../prompt-language";
 import { CONCEPT_SCORING_PROMPT } from "./concept";
 import { DEFENSE_SCORING_PROMPT } from "./defense";
 import { IMPROMPTU_SCORING_PROMPT } from "./impromptu";
+import { SPEECH_SCORING_PROMPT } from "./speech";
 import { BASIC_DIFFICULTY_CALIBRATION, BASIC_SCORING_SCALE, BASIC_STABILITY_RULES, buildJsonInstructions, DIFFICULTY_CALIBRATION, SCORING_SCALE, STABILITY_RULES } from "./shared";
 
 const MODE_PROMPTS: Record<PracticeMode, string> = {
   impromptu: IMPROMPTU_SCORING_PROMPT,
   concept: CONCEPT_SCORING_PROMPT,
   defense: DEFENSE_SCORING_PROMPT,
+  speech: SPEECH_SCORING_PROMPT,
 };
 
 export function getScoringPrompt(mode: PracticeMode, language: Language) {
@@ -22,6 +24,7 @@ export function getScoringPrompt(mode: PracticeMode, language: Language) {
     MODE_PROMPTS[mode],
     ...sharedRules,
     getScoringLanguageInstruction(language),
+    "表达表现中的录音时长、有效字数、语速和停顿统计由程序提供，都是不可修改的客观数据。你不得猜测或重算这些数字，只能对候选填充表达、重复和自我修正做语义判断。",
     buildJsonInstructions(mode, language),
   ].join("\n\n");
 }

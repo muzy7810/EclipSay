@@ -5,6 +5,11 @@ export interface ImpromptuTask {
   scenario: string;
   audience: string;
   objective: string;
+  duration?: string;
+  speechDurationSeconds?: number;
+  preparationDurationSeconds?: number;
+  interactionMode?: "none" | "optional" | "qa";
+  maxFollowUps?: number;
 }
 
 const TASK_TEMPLATES_ZH: Record<ImpromptuQuestionTypeId, {

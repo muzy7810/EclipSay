@@ -41,9 +41,15 @@ export default function Home() {
   }
 
   async function startPractice(modeId: TrainingModeId) {
-    if (startPendingRef.current || !isPracticeMode(modeId)) return;
+    if (startPendingRef.current) return;
     const mode = MODE_CATALOG.find((item) => item.id === modeId);
     if (!mode || mode.availability !== "available") return;
+
+    if (modeId === "ielts") {
+      window.location.href = "/ielts/setup";
+      return;
+    }
+    if (!isPracticeMode(modeId)) return;
 
     startPendingRef.current = true;
     const trainingLanguage = trainingLanguages[modeId] ?? mode.defaultTrainingLanguage;
@@ -89,7 +95,7 @@ export default function Home() {
     const copy = getModeCopy(mode.id, "zh");
     const Icon = modeIcons[mode.id];
     const comingSoon = mode.availability === "coming_soon";
-    const available = !comingSoon && isPracticeMode(mode.id);
+    const available = !comingSoon && (mode.id === "ielts" || isPracticeMode(mode.id));
 
     return (
       <article

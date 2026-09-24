@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
 import { getDifficultyCopy, getModeCopy, getUi } from "@/lib/i18n";
-import { getFramework, getFrameworkCopy } from "@/lib/frameworks";
+import { getFramework } from "@/lib/frameworks";
+import { getBasicFrameworkCopy } from "@/lib/frameworks/basic-english";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
@@ -16,17 +17,18 @@ export default function PracticePage() {
   const [stage, setStage] = useState<ViewStage>("loading");
   const [seconds, setSeconds] = useState(30);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0);
   const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
   const [isChangingQuestion, setIsChangingQuestion] = useState(false);
   const [isStoppingRecording, setIsStoppingRecording] = useState(false);
   const trainingLanguage = session?.trainingLanguage ?? session?.language ?? "zh";
-  const t = getUi("zh");
+  const t = getUi(trainingLanguage);
   const recordingStartPendingRef = useRef(false);
   const automaticStartAttemptedRef = useRef(false);
   const changeQuestionPendingRef = useRef(false);
   const stopRecordingPendingRef = useRef(false);
-  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder("zh");
+  const { audioBlob, audioUrl, errorMessage, microphoneState, start, stop, reset } = useAudioRecorder(trainingLanguage);
   const {
     errorMessage: transcriptionError,
     isSupported: transcriptionSupported,
@@ -35,20 +37,22 @@ export default function PracticePage() {
     statusMessage: transcriptionStatus,
     transcribe,
     transcript,
+    transcriptionResult,
   } = useSpeechTranscription(trainingLanguage);
   const modeConfig = getModeConfig(session?.mode ?? "impromptu");
-  const modeCopy = session ? getModeCopy(session.mode, "zh") : getModeCopy("impromptu", "zh");
+  const modeCopy = session ? getModeCopy(session.mode, trainingLanguage) : getModeCopy("impromptu", trainingLanguage);
   const framework = modeCopy.framework;
   const currentLearningTurn = session?.turns[session.turns.length - 1];
   const referenceFrameworkId = currentLearningTurn?.selectedFrameworkId ?? currentLearningTurn?.recommendedFrameworkId;
   const referenceFramework = referenceFrameworkId ? getFramework(referenceFrameworkId) : undefined;
-  const referenceFrameworkCopy = referenceFramework ? getFrameworkCopy(referenceFramework, trainingLanguage) : undefined;
-  const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", "zh");
+  const referenceFrameworkCopy = referenceFramework ? getBasicFrameworkCopy(referenceFramework, trainingLanguage) : undefined;
+  const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", trainingLanguage);
 
   const referenceFrameworkPanel = session?.round === 0 && referenceFrameworkCopy ? <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
-    <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">参考框架</p>
+    <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.practice.referenceFramework}</p>
     <p className="mt-1 text-lg font-semibold text-slate-950">{referenceFrameworkCopy.name}</p>
     <p className="mt-0.5 text-xs text-slate-400">{referenceFrameworkCopy.fullName}</p>
+    <p className="mt-2 text-xs leading-5 text-slate-400">{t.practice.referenceFrameworkHint}</p>
     <p className="mt-4 text-sm leading-6 text-slate-500">{referenceFrameworkCopy.description}</p>
     <ol className="mt-5 space-y-3">
       {referenceFrameworkCopy.steps.map((step) => (
@@ -63,6 +67,7 @@ export default function PracticePage() {
     </ol>
   </div> : session?.round === 0 && framework ? <div className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
     <p className="text-sm font-semibold text-slate-900">{framework.title}</p>
+    <p className="mt-2 text-xs leading-5 text-slate-400">{t.practice.referenceFrameworkHint}</p>
     <div className="mt-4 flex flex-wrap items-center gap-2">
       {framework.steps.map((step, index) => (
         <span key={step} className="inline-flex items-center gap-2">
@@ -86,6 +91,7 @@ export default function PracticePage() {
     if (recordingStartPendingRef.current) return;
     recordingStartPendingRef.current = true;
     setRecordingSeconds(0);
+    setRecordingDurationMs(0);
     setRecordingWarning("");
     try {
       const started = await start();
@@ -121,9 +127,10 @@ export default function PracticePage() {
   const currentTurn = session?.turns[session.turns.length - 1];
   const currentQuestion = currentTurn?.question ?? "";
   const totalRounds = (session?.followUpCount ?? modeConfig.followUpCount) + 1;
-  const openingLabel = session?.mode === "concept" ? t.practice.openingConcept : session?.mode === "defense" ? t.practice.openingInterview : t.practice.openingMain;
+  const openingLabel = session?.mode === "concept" ? t.practice.openingConcept : session?.mode === "defense" ? t.practice.openingInterview : session?.mode === "speech" ? t.practice.openingSpeech : t.practice.openingMain;
   const roundLabel = session?.round === 0 ? openingLabel : t.practice.followUpLabel(session?.round ?? 1);
   const progress = (((session?.round ?? 0) + (stage === "thinking" ? .7 : .25)) / totalRounds) * 100;
+  const speechTask = session?.mode === "speech" && session.round === 0 ? currentTurn?.task : undefined;
 
   async function stopRecording() {
     if (stopRecordingPendingRef.current) return;
@@ -132,12 +139,13 @@ export default function PracticePage() {
     try {
       setStage("transcribing");
       const recording = await stop().catch(() => null);
-      if (!recording?.size) {
+      if (!recording?.blob.size) {
         setRecordingWarning(t.practice.noRecording);
         setStage("recorded");
         return;
       }
-      await transcribe(recording, recordingSeconds * 1000);
+      setRecordingDurationMs(recording.durationMs);
+      await transcribe(recording.blob, recording.durationMs);
       setStage("recorded");
     } finally {
       stopRecordingPendingRef.current = false;
@@ -148,7 +156,7 @@ export default function PracticePage() {
   async function retryTranscription() {
     if (!audioBlob?.size) return;
     setStage("transcribing");
-    await transcribe(audioBlob, recordingSeconds * 1000);
+    await transcribe(audioBlob, recordingDurationMs || recordingSeconds * 1000);
     setStage("recorded");
   }
 
@@ -163,7 +171,7 @@ export default function PracticePage() {
     changeQuestionPendingRef.current = true;
     setIsChangingQuestion(true);
     try {
-      const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, session.difficulty).catch((error) => {
+      const generated = await requestGeneratedQuestion(session.mode, trainingLanguage).catch((error) => {
         if (process.env.NODE_ENV === "development") console.error("question_regeneration_fallback", error);
         return undefined;
       });
@@ -198,11 +206,26 @@ export default function PracticePage() {
             difficulty: answered.difficulty,
             trainingLanguage,
             language: trainingLanguage,
-            turns: answered.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
+            turns: answered.turns.map((turn) => ({
+              question: turn.question,
+              answer: turn.answer,
+              context: turn.context,
+              topic: turn.topic,
+              audience: turn.task?.audience,
+              objective: turn.task?.objective,
+              interactionMode: turn.task?.interactionMode,
+              maxFollowUps: turn.task?.maxFollowUps,
+            })),
           }),
         });
-        const result = await response.json() as { question?: string; error?: string };
-        if (!response.ok || !result.question) throw new Error(result.error || t.practice.followUpError);
+        const result = await response.json() as { shouldAsk?: boolean; question?: string; error?: string };
+        if (response.ok && answered.mode === "speech" && result.shouldAsk === false) {
+          const completed = { ...answered, followUpCount: currentRound, stage: "complete" as const };
+          saveSession(completed);
+          window.location.assign("/feedback");
+          return;
+        }
+        if (!response.ok || !result.question) throw new Error(trainingLanguage === "en" ? t.practice.followUpError : result.error || t.practice.followUpError);
         nextQuestion = result.question;
         source = "ai";
       } catch (error) {
@@ -231,13 +254,21 @@ export default function PracticePage() {
     if (!session) return;
     const recognizedAnswer = transcript.trim();
     if (!recognizedAnswer) return;
+    const observation = {
+      rawTranscript: transcriptionResult?.rawTranscript ?? recognizedAnswer,
+      recordingDurationMs: recordingDurationMs || recordingSeconds * 1000,
+      ...(transcriptionResult?.asrAudioDurationMs !== undefined ? { asrAudioDurationMs: transcriptionResult.asrAudioDurationMs } : {}),
+      timing: transcriptionResult?.timing ?? { source: "none" as const },
+    };
     reset();
     resetTranscription();
     setStage("thinking");
     const currentRound = session.round;
     const answered: PracticeSession = {
       ...session,
-      turns: session.turns.map((turn, index) => index === session.turns.length - 1 ? { ...turn, answer: recognizedAnswer } : turn),
+      turns: session.turns.map((turn, index) => index === session.turns.length - 1
+        ? { ...turn, answer: recognizedAnswer, deliveryObservation: observation }
+        : turn),
     };
     saveSession(answered);
     setSession(answered);
@@ -260,7 +291,7 @@ export default function PracticePage() {
           <div className="w-full max-w-[920px] text-center">
             <div className="mb-6 inline-flex items-center gap-2.5 text-sm">
               <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
-                {session.round === 0 ? <BrainCircuit className="size-4 text-slate-400" /> : <WandSparkles className="size-4 text-slate-400" />}{session.round > 0 && currentTurn?.source === "ai" ? t.practice.aiFollowUp : roundLabel}
+                {session.round === 0 ? <BrainCircuit className="size-4 text-slate-400" /> : <WandSparkles className="size-4 text-slate-400" />}{session.round > 0 && currentTurn?.source === "ai" ? session.mode === "speech" ? t.practice.audienceInteraction : t.practice.aiFollowUp : roundLabel}
               </span>
               {session.round === 0 && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/8 px-2.5 py-1 text-xs font-semibold text-primary">
                 {t.practice.difficultyBadge(difficultyCopy.label)}
@@ -270,6 +301,24 @@ export default function PracticePage() {
               </span>}
             </div>
             {session.round === 0 && session.mode === "defense" && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-primary/10 bg-primary/5 px-5 py-3 text-sm leading-6 text-primary">{currentTurn.context}</div>}
+            {speechTask ? <div className="mx-auto mb-7 grid max-w-3xl gap-3 text-left sm:grid-cols-2">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:col-span-2">
+                <p className="text-xs font-semibold text-slate-400">{t.practice.speechBackground}</p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.scenario}</p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-semibold text-slate-400">{t.practice.speechAudience}</p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.audience}</p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-semibold text-slate-400">{t.practice.speechDuration}</p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.duration || (trainingLanguage === "en" ? "2–4 minutes" : "2—4 分钟")}</p>
+              </div>
+              <div className="rounded-2xl border border-primary/10 bg-primary/5 p-4 sm:col-span-2">
+                <p className="text-xs font-semibold text-primary/60">{t.practice.speechObjective}</p>
+                <p className="mt-1.5 text-sm font-medium leading-6 text-primary">{speechTask.objective}</p>
+              </div>
+            </div> : null}
             <h1 className="mx-auto max-w-[900px] text-balance text-[clamp(2.25rem,4.2vw,3rem)] font-bold leading-[1.22] tracking-[-0.035em] text-slate-950">{currentQuestion}</h1>
 
 
@@ -279,15 +328,19 @@ export default function PracticePage() {
                 <BookOpenText className="mx-auto size-9 text-primary" />
                 <p className="mt-4 font-semibold text-slate-950">{t.practice.conceptPrepTitle}</p>
                 <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.conceptPrepBody}</p>
+              </div> : session.round === 0 && modeConfig.preparationType === "untimed" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
+                <BookOpenText className="mx-auto size-9 text-primary" />
+                <p className="mt-4 font-semibold text-slate-950">{t.practice.speechPrepTitle}</p>
+                <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.speechPrepBody}</p>
               </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
                 <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
               </div>}
               </div>
               <div className="order-1">{referenceFrameworkPanel}</div>
-              {session.round > 0 && <p className="order-3 mt-7 text-sm text-slate-400">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : t.practice.genericFollowUpHint}</p>}
+              {session.round > 0 && <p className="order-3 mt-7 text-sm text-slate-400">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : session.mode === "speech" ? t.practice.speechFollowUpHint : t.practice.genericFollowUpHint}</p>}
               <div className="order-4 mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : t.practice.changeQuestion}</Button>}
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : session.mode === "speech" ? t.practice.changeSpeech : t.practice.changeQuestion}</Button>}
               </div>
               {errorMessage && <div className="order-5 mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
             </div>}
@@ -329,7 +382,7 @@ export default function PracticePage() {
 
             {stage === "thinking" && <div className="mt-12">
               <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-primary" /> : <TimerReset className="size-10 animate-pulse text-primary" />}</div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? t.practice.feedbackNow : session.mode === "defense" ? t.practice.interviewNext : t.practice.generatingFollowUp}</p>
+              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? t.practice.feedbackNow : session.mode === "defense" ? t.practice.interviewNext : session.mode === "speech" ? t.practice.speechNext : t.practice.generatingFollowUp}</p>
               <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? t.practice.readingConversation : t.practice.pleaseWait}</p>
             </div>}
 

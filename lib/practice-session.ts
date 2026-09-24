@@ -6,13 +6,29 @@ import { QUESTION_TYPES } from "./frameworks/question-types";
 import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, QuestionTypeId, StepGuidance } from "./frameworks/types";
 import type { ImpromptuTask } from "./impromptu-task";
 import { getBasicFrameworkSnapshot, selectBasicImpromptuTopic, selectReferenceFrameworkForTopic } from "./basic-training";
-export type PracticeMode = "impromptu" | "concept" | "defense";
-export type PlannedPracticeMode = "speech" | "ielts" | "thesis_defense";
+export type PracticeMode = "impromptu" | "concept" | "defense" | "speech";
+export type PlannedPracticeMode = "ielts" | "thesis_defense";
 export type TrainingModeId = PracticeMode | PlannedPracticeMode;
 export type PracticeStage = "preparing" | "recording" | "thinking" | "complete";
 export type QuestionDifficulty = "简单" | "普通" | "困难";
 export type TrainingGroup = "basic" | "specialized";
 export type ModeAvailability = "available" | "coming_soon";
+
+export interface DeliveryTimingSegment {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface DeliveryObservation {
+  rawTranscript: string;
+  recordingDurationMs: number;
+  asrAudioDurationMs?: number;
+  timing?: {
+    source: "none" | "sentence" | "word";
+    segments?: DeliveryTimingSegment[];
+  };
+}
 
 export interface ModeProductConfig {
   id: TrainingModeId;
@@ -28,7 +44,7 @@ export interface ModeConfig extends ModeProductConfig {
   description: string;
   flowLabel: string;
   startLabel: string;
-  preparationType: "timed" | "research";
+  preparationType: "timed" | "research" | "untimed";
   preparationSeconds: number;
   followUpPreparationSeconds: number;
   followUpCount: number;
@@ -55,6 +71,7 @@ export interface Turn {
   frameworkSnapshot?: FrameworkSnapshot;
   guidance?: StepGuidance[];
   task?: ImpromptuTask;
+  deliveryObservation?: DeliveryObservation;
 }
 
 export interface PracticeSession {
@@ -136,22 +153,35 @@ export const MODES: ModeConfig[] = [
     questionGenerationPrompt: "生成不预设任何简历和经历的通用面试主问题，让用户从真实学习、项目、社团或实习经历中自行选择素材。",
     feedbackPrompt: "分析回答质量、结构与逻辑、可信度与个人贡献、追问应对。",
   },
-];
-
-const PLANNED_MODES: ModeProductConfig[] = [
   {
     id: "speech",
     group: "specialized",
     supportedLanguages: ["zh", "en"],
     defaultTrainingLanguage: "zh",
-    availability: "coming_soon",
+    availability: "available",
+    name: "模拟演讲",
+    description: "面对具体场景和目标听众，完整组织并完成一段演讲",
+    flowLabel: "理解场景 → 完成演讲 → 2 轮听众追问",
+    startLabel: "开始模拟演讲",
+    preparationType: "untimed",
+    preparationSeconds: 0,
+    followUpPreparationSeconds: 10,
+    followUpCount: 2,
+    preparationHint: "先明确听众、表达目标和核心信息，再组织开头、主体和结尾",
+    answerLabel: "开始演讲",
+    conversationStyle: "围绕具体场景、目标听众和表达目标完成一段完整演讲，并回应听众对内容的追问。",
+    questionGenerationPrompt: "生成一个包含具体场景、明确听众和表达目标的模拟演讲任务。",
+    feedbackPrompt: "分析任务完成度、结构推进、听众与目标意识，以及内容和回应质量。",
   },
+];
+
+const PLANNED_MODES: ModeProductConfig[] = [
   {
     id: "ielts",
     group: "specialized",
     supportedLanguages: ["en"],
     defaultTrainingLanguage: "en",
-    availability: "coming_soon",
+    availability: "available",
   },
   {
     id: "thesis_defense",
@@ -189,6 +219,13 @@ export interface PracticeQuestion {
   topic: string;
   difficulty: QuestionDifficulty;
   context?: string;
+  audience?: string;
+  objective?: string;
+  duration?: string;
+  speechDurationSeconds?: number;
+  preparationDurationSeconds?: number;
+  interactionMode?: "none" | "optional" | "qa";
+  maxFollowUps?: number;
   questionTypeId?: QuestionTypeId;
   task?: ImpromptuTask;
 }
@@ -286,6 +323,14 @@ export const QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
     { id: "d19", context: "面试官在追问你面对持续受挫时的反应。", text: "当结果持续不理想时，你通常会如何处理？请说明判断和行动顺序。", topic: "持续受挫", difficulty: "困难" },
     { id: "d20", context: "面试官在了解你从失败中学习的能力。", text: "请讲一次你没有说服他人的经历。你认为原因是什么，现在会怎么做？", topic: "影响力复盘", difficulty: "困难" },
   ],
+  speech: [
+    { id: "s01", context: "你是一家跨境电商公司的海外市场负责人。12 人团队负责东南亚市场的内容、广告和达人合作，本周有三名应届毕业生加入，并将在两个月内轮岗体验三个方向。现在是他们第一次参加团队晨会，你需要代表团队欢迎他们。", audience: "三名没有跨境电商正式工作经验的应届毕业生；他们不了解团队分工和轮岗安排，对第一次进入正式工作团队有些紧张。", objective: "让新人理解团队主要业务和接下来两个月的大致经历，感到被接纳，并愿意在遇到问题时主动求助。", duration: "60—90 秒", speechDurationSeconds: 90, interactionMode: "none", maxFollowUps: 0, text: "请在晨会上欢迎三名新同事", topic: "新员工欢迎", difficulty: "简单" },
+    { id: "s02", context: "你是学校学习中心的学生志愿者。期末前，中心举办一场学习方法分享会；不少低年级同学表示复习任务很多，却常在考前一周才集中背诵。你受邀分享自己如何用间隔复习安排不同科目。", audience: "正在准备期末考试的低年级学生；他们听说过间隔复习，但担心课程多、计划难坚持。", objective: "让听众理解间隔复习解决的具体问题，并愿意选择一门课程尝试一周，而不是要求他们照搬你的完整计划。", duration: "90—120 秒", speechDurationSeconds: 120, interactionMode: "optional", maxFollowUps: 1, text: "请分享如何尝试间隔复习", topic: "学习经验分享", difficulty: "简单" },
+    { id: "s03", context: "你是一个 20 人学生公益团队的项目协调人。团队同时使用群聊、在线文档和口头通知分配任务，最近两次活动都出现负责人不清、截止时间遗漏的问题。你准备在周会上提议统一使用一张任务看板，但成员担心又多一个需要维护的工具。", audience: "需要共同执行活动的学生志愿者；他们认同协作混乱的问题，但不愿增加重复登记和维护负担。", objective: "让成员理解统一任务入口能解决什么问题，回应额外维护的顾虑，并同意先在下一次活动中试用。", duration: "2—3 分钟", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "请提议团队试用统一任务看板", topic: "团队协作提案", difficulty: "普通" },
+    { id: "s04", context: "你在一家连锁餐饮品牌负责门店运营。北京 20 家门店目前由店长凭经验手工排班，公司准备试运行根据历史客流、天气和节假日预测人手的 AI 排班工具；店长仍可人工调整结果。你需要在月会上介绍试运行。", audience: "北京各门店店长；他们熟悉实际客流但多数没有用过 AI 排班，担心系统不懂门店差异、临时调班反而更麻烦。", objective: "让店长理解试运行的原因和工作方式，降低对系统脱离实际及增加负担的担忧，并愿意提交真实反馈。", duration: "2—3 分钟", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "请向店长说明 AI 排班试运行", topic: "工具试运行说明", difficulty: "普通" },
+    { id: "s05", context: "你是社区服务中心的项目负责人。社区下月将把常规业务改为线上预约优先，同时每天保留两个小时现场窗口给不会使用智能手机或有紧急需求的居民。过去高峰期平均排队四十分钟，但不少居民担心线上名额难抢、临时求助无门。你需要在居民说明会上发言。", audience: "居住多年的中老年居民；不少人习惯直接到服务中心办事，对手机预约不熟悉，并担心新流程排斥不会操作的人。", objective: "让居民理解调整要解决的排队问题，知道线下窗口仍然保留，并清楚遇到操作困难时可以获得什么帮助。", duration: "2—3 分钟", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "请向居民说明线上预约新流程", topic: "公共服务流程说明", difficulty: "困难" },
+    { id: "s06", context: "你是校园活动小程序项目的负责人。原定本周上线的报名功能在压力测试中出现重复扣减名额的问题，团队决定延期两周修复并增加一次全量测试。合作社团已开始宣传，担心延期影响招新；开发成员则连续加班、士气低落。你需要在联合复盘会上说明决定。", audience: "参与开发的学生团队和依赖该功能招新的合作社团负责人；双方分别关心修复压力、宣传损失和新的交付是否可信。", objective: "让双方理解延期依据和接下来两周的关键安排，回应责任与交付风险，并重新建立对上线计划的基本信心。", duration: "3—4 分钟", speechDurationSeconds: 240, interactionMode: "qa", maxFollowUps: 3, text: "请说明报名功能为何延期上线", topic: "项目延期说明", difficulty: "困难" },
+  ],
 };
 
 const IMPROMPTU_QUESTION_TYPE_BY_ID: Record<string, QuestionTypeId> = {
@@ -340,6 +385,14 @@ const ENGLISH_QUESTION_BANK: Record<PracticeMode, PracticeQuestion[]> = {
     { id: "ed04", context: "The interviewer is asking about a setback.", text: "Tell me about a time you did not meet your own expectations. What happened and what did you change?", topic: "Growth", difficulty: "普通" },
     { id: "ed05", context: "The interviewer is probing your contribution.", text: "If I asked your teammates, how would they describe the part of the work that was clearly yours?", topic: "Ownership", difficulty: "困难" },
     { id: "ed06", context: "This is a pressure interview.", text: "Tell me about a choice you would now make differently. What would you change and why?", topic: "Reflection", difficulty: "困难" },
+  ],
+  speech: [
+    { id: "es01", context: "You lead overseas marketing at a cross-border e-commerce company. Your 12-person team runs content, advertising, and creator partnerships in Southeast Asia. Three recent graduates joined this week and will rotate through all three areas over two months. This is their first team meeting.", audience: "Three recent graduates with no full-time e-commerce experience; they do not yet understand the team structure or rotations and feel nervous about entering their first workplace.", objective: "Help them understand what the team does and what the rotation will involve, feel welcomed, and know that asking for help is encouraged.", duration: "60–90 seconds", speechDurationSeconds: 90, interactionMode: "none", maxFollowUps: 0, text: "Welcome three new teammates", topic: "New employee welcome", difficulty: "简单" },
+    { id: "es02", context: "You volunteer at your university learning center. Before final exams, many first-year students say they have too many subjects and end up cramming in the final week. You have been invited to explain how you use spaced review across different courses.", audience: "First-year students preparing for finals; they have heard of spaced practice but worry it is difficult to schedule and maintain across several subjects.", objective: "Help them understand the problem spaced review addresses and persuade them to try it with one course for a week, without asking them to copy your entire routine.", duration: "90–120 seconds", speechDurationSeconds: 120, interactionMode: "optional", maxFollowUps: 1, text: "Share how to try spaced review", topic: "Study method sharing", difficulty: "简单" },
+    { id: "es03", context: "You coordinate projects for a 20-person student volunteer group. The group assigns work through chat, shared documents, and verbal messages, and the last two events had unclear owners and missed deadlines. At the weekly meeting, you want to propose one shared task board, but members worry about maintaining another tool.", audience: "Student volunteers who must carry out the events; they recognize the coordination problem but do not want duplicate updates or extra administration.", objective: "Show what a single task board would fix, address the maintenance concern, and gain agreement to test it during the next event.", duration: "2–3 minutes", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "Propose a shared task board trial", topic: "Team process proposal", difficulty: "普通" },
+    { id: "es04", context: "You oversee store operations for a restaurant chain with 20 Beijing locations. Managers currently build staff schedules from experience. The company plans to trial an AI tool that predicts staffing needs from traffic history, weather, and holidays, while managers retain final editing control. You are introducing the trial at the monthly meeting.", audience: "Store managers who know their locations well but have not used AI scheduling; they worry the system will miss local conditions and make last-minute changes harder.", objective: "Explain why the trial is happening and how it will work, reduce concerns about loss of control and extra work, and encourage honest operational feedback.", duration: "2–3 minutes", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "Explain the AI scheduling trial", topic: "Operational tool trial", difficulty: "普通" },
+    { id: "es05", context: "You manage a neighborhood service center. Next month, routine services will move to appointment-first booking, while two hours of walk-in service will remain each day for people without smartphones or with urgent needs. Peak waiting time currently averages forty minutes, but residents fear online slots will disappear quickly.", audience: "Long-term, mostly older residents who are used to walking into the center; many are unfamiliar with mobile booking and fear the new process will exclude them.", objective: "Help residents understand the waiting-time problem, reassure them that walk-in support remains, and make clear where they can get help using the booking process.", duration: "2–3 minutes", speechDurationSeconds: 180, interactionMode: "qa", maxFollowUps: 2, text: "Explain the new appointment process", topic: "Public service change", difficulty: "困难" },
+    { id: "es06", context: "You lead a student team building a campus event app. A load test found that the registration feature can deduct the same place twice, so the team has delayed launch by two weeks for a fix and a full retest. Partner clubs have already started promotion, while developers are tired after overtime. You must explain the decision at a joint review.", audience: "Student developers and partner club leaders who depend on registration for recruitment; they care about workload, promotional disruption, and whether the revised date is credible.", objective: "Help both groups understand the basis for the delay and the two-week plan, address responsibility and delivery risk, and rebuild confidence in the revised launch.", duration: "3–4 minutes", speechDurationSeconds: 240, interactionMode: "qa", maxFollowUps: 3, text: "Explain the registration launch delay", topic: "Project delay briefing", difficulty: "困难" },
   ],
 };
 
@@ -397,8 +450,8 @@ export function drawMainQuestion(
   const recent = history[key] ?? [];
   const requestedType = questionTypeId && QUESTION_TYPES[questionTypeId]?.mode === mode ? questionTypeId : undefined;
 
-  if (mode === "impromptu" && language === "zh") {
-    const selected = selectBasicImpromptuTopic(difficulty, recent);
+  if (mode === "impromptu") {
+    const selected = selectBasicImpromptuTopic(difficulty, recent, Math.random(), language);
     rememberRecentQuestion(mode, language, difficulty, selected.text);
     return {
       id: selected.id,
@@ -430,13 +483,13 @@ export function drawMainQuestion(
 }
 
 export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDifficulty {
-  if (randomValue < 0.3) return "简单";
-  if (randomValue < 0.7) return "普通";
+  if (randomValue < 1 / 3) return "简单";
+  if (randomValue < 2 / 3) return "普通";
   return "困难";
 }
 
 export async function requestGeneratedQuestion(mode: PracticeMode, trainingLanguage: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
-  const isBasicImpromptuRequest = mode === "impromptu" && trainingLanguage === "zh";
+  const isBasicImpromptuRequest = mode === "impromptu";
   const recent = mode === "concept"
     ? recentConcepts(trainingLanguage, difficulty)
     : isBasicImpromptuRequest
@@ -482,7 +535,7 @@ function withLearningMeta(mode: PracticeMode, generated: GeneratedQuestion, lang
   const recommendedFrameworkId = generated.recommendedFrameworkId
     ?? (resolvedType ? getFrameworkSelection(resolvedType).recommendedFrameworkId : undefined);
   const frameworkSnapshot = generated.frameworkSnapshot
-    ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined);
+    ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId, language) : undefined);
   return {
     ...generated,
     recommendedFrameworkId,
@@ -492,18 +545,22 @@ function withLearningMeta(mode: PracticeMode, generated: GeneratedQuestion, lang
 
 function fallbackGeneratedQuestion(mode: PracticeMode, language: Language = "zh", difficulty: QuestionDifficulty = chooseRandomDifficulty()): GeneratedQuestion {
   const question = drawMainQuestion(mode, difficulty, language);
-  const recommendedFrameworkId = mode === "impromptu" && language === "zh"
-    ? selectReferenceFrameworkForTopic(question.text)
+  const recommendedFrameworkId = mode === "impromptu"
+    ? selectReferenceFrameworkForTopic(question.text, language)
     : mode === "concept" && question.questionTypeId
       ? getFrameworkSelection(question.questionTypeId).recommendedFrameworkId
       : undefined;
-  const frameworkSnapshot = recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined;
+  const frameworkSnapshot = recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId, language) : undefined;
+  const task = mode === "speech" && question.context && question.audience && question.objective
+    ? { topic: question.topic, scenario: question.context, audience: question.audience, objective: question.objective, duration: question.duration, speechDurationSeconds: question.speechDurationSeconds, interactionMode: question.interactionMode, maxFollowUps: question.maxFollowUps }
+    : undefined;
   return withLearningMeta(mode, {
     mode,
     difficulty,
     question: question.text,
     context: question.context,
-    topic: mode === "defense" ? question.topic : question.text,
+    topic: mode === "defense" || mode === "speech" ? question.topic : question.text,
+    task,
     language,
     recommendedFrameworkId,
     frameworkSnapshot,
@@ -552,7 +609,7 @@ export function createSession(mode: PracticeMode, generated?: GeneratedQuestion,
     difficulty: selected.difficulty,
     stage: "preparing",
     round: 0,
-    followUpCount: modeInfo.followUpCount,
+    followUpCount: mode === "speech" ? selected.task?.maxFollowUps ?? modeInfo.followUpCount : modeInfo.followUpCount,
     turns: [turnFromGenerated(selected, turnSource(generated))],
     startedAt: new Date().toISOString(),
   };
@@ -583,7 +640,7 @@ export function createRetrySession(session: PracticeSession): PracticeSession {
 }
 
 export function replaceMainQuestion(session: PracticeSession, generated?: GeneratedQuestion): PracticeSession {
-  const rawSelected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.trainingLanguage, session.difficulty);
+  const rawSelected = generated?.mode === session.mode ? generated : fallbackGeneratedQuestion(session.mode, session.trainingLanguage);
   const selected = withLearningMeta(session.mode, rawSelected, rawSelected.language ?? session.trainingLanguage);
   return {
     ...session,
@@ -595,13 +652,13 @@ export function replaceMainQuestion(session: PracticeSession, generated?: Genera
 }
 
 function hydrateTurnMeta(turn: Turn, mode: PracticeMode, language: Language): Turn {
-  if (turn.task || turn.questionTypeId || mode === "defense") return turn;
+  if (turn.task || turn.questionTypeId || mode === "defense" || mode === "speech") return turn;
   const recommendedFrameworkId = mode === "impromptu"
-    ? turn.recommendedFrameworkId ?? selectReferenceFrameworkForTopic(turn.question)
+    ? turn.recommendedFrameworkId ?? selectReferenceFrameworkForTopic(turn.question, language)
     : mode === "concept"
       ? turn.recommendedFrameworkId ?? getFrameworkSelection(getConceptQuestionTypeId(turn.question, language)).recommendedFrameworkId
       : undefined;
-  const frameworkSnapshot = turn.frameworkSnapshot ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId) : undefined);
+  const frameworkSnapshot = turn.frameworkSnapshot ?? (recommendedFrameworkId ? getBasicFrameworkSnapshot(recommendedFrameworkId, language) : undefined);
   return { ...turn, recommendedFrameworkId, frameworkSnapshot };
 }
 
@@ -651,6 +708,16 @@ export function createFollowUp(session: PracticeSession): string {
         () => "Looking back, what is one specific thing you would improve, and why?",
       ],
     },
+    speech: {
+      zh: [
+        (value) => `听完你的介绍，我还不清楚${value}和我们接下来要做的事情有什么直接关系，你能具体说明吗？`,
+        (value) => `如果我们对${value}仍然有疑虑，你最希望我们记住哪一个理由或例子？`,
+      ],
+      en: [
+        (value) => `After hearing your talk, I am still not clear how ${value} affects what we should do next. Could you explain?`,
+        (value) => `If we still had doubts about ${value}, what one reason or example would you want us to remember?`,
+      ],
+    },
   };
   return templates[session.mode][session.trainingLanguage === "en" ? "en" : "zh"][index](excerpt);
 }
@@ -682,7 +749,9 @@ export function loadSession(): PracticeSession | null {
       modeName: modeInfo.name,
       trainingLanguage: sessionLanguage,
       language: sessionLanguage,
-      followUpCount: modeInfo.followUpCount,
+      followUpCount: parsed.mode === "speech"
+        ? parsed.turns[0]?.task?.maxFollowUps ?? parsed.followUpCount ?? modeInfo.followUpCount
+        : modeInfo.followUpCount,
       turns: parsed.turns.map((turn) => hydrateTurnMeta(turn, parsed.mode, sessionLanguage)),
     };
   } catch {

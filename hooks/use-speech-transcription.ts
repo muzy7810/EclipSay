@@ -3,12 +3,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getUi, type Language } from "@/lib/i18n";
 import { convertAudioBlobToWav, supportsAudioConversion } from "@/lib/audio-to-wav";
+import type { DeliveryObservation } from "@/lib/practice-session";
 
 type TranscriptionResponse = {
   transcript?: string;
   error?: string;
   retryable?: boolean;
   requestId?: string;
+  audioDurationMs?: number;
+  timing?: DeliveryObservation["timing"];
+};
+
+export type TranscriptionResult = {
+  rawTranscript: string;
+  asrAudioDurationMs?: number;
+  timing: NonNullable<DeliveryObservation["timing"]>;
 };
 
 const MAX_AUTOMATIC_RETRIES = 2;
@@ -31,9 +40,10 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
   const [isSupported, setIsSupported] = useState(true);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
+  const [transcriptionResult, setTranscriptionResult] = useState<TranscriptionResult | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
-  const text = useMemo(() => getUi("zh").practice, []);
+  const text = useMemo(() => getUi(trainingLanguage).practice, [trainingLanguage]);
 
   const cancelCurrentSession = useCallback(() => {
     sessionIdRef.current += 1;
@@ -44,6 +54,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
   const reset = useCallback(() => {
     cancelCurrentSession();
     setTranscript("");
+    setTranscriptionResult(null);
     setErrorMessage("");
     setStatusMessage("");
     setIsTranscribing(false);
@@ -53,6 +64,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
     cancelCurrentSession();
     const sessionId = sessionIdRef.current;
     setTranscript("");
+    setTranscriptionResult(null);
     setErrorMessage("");
     setStatusMessage(text.transcribeStart);
     setIsTranscribing(true);
@@ -136,6 +148,11 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
         }
         if (sessionId !== sessionIdRef.current) return false;
         setTranscript(result.transcript.trim());
+        setTranscriptionResult({
+          rawTranscript: result.transcript.trim(),
+          ...(typeof result.audioDurationMs === "number" ? { asrAudioDurationMs: result.audioDurationMs } : {}),
+          timing: result.timing?.source ? result.timing : { source: "none" },
+        });
         setErrorMessage("");
         setStatusMessage("");
         setIsTranscribing(false);
@@ -177,5 +194,5 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
 
   useEffect(() => () => cancelCurrentSession(), [cancelCurrentSession]);
 
-  return { isSupported, isTranscribing, transcript, errorMessage, statusMessage, setTranscript: updateTranscript, transcribe, reset };
+  return { isSupported, isTranscribing, transcript, transcriptionResult, errorMessage, statusMessage, setTranscript: updateTranscript, transcribe, reset };
 }

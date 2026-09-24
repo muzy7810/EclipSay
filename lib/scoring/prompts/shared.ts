@@ -96,34 +96,7 @@ export function buildJsonInstructions(mode: PracticeMode, language: Language) {
     diagnosis: copy.diagnosis,
     evidence: copy.evidence,
   }));
-  const frameworkDiagnosis = mode === "defense"
-    ? undefined
-    : mode === "concept"
-      ? {
-          frameworkId: "deea",
-          frameworkName: "DEEA",
-          summary: "用户体现了定义和通俗解释，但没有提供具体例子，应用边界也较弱。",
-          steps: [
-            { label: "D", name: "定义", status: "used", evidence: "开头直接给出了概念定义。", suggestion: "" },
-            { label: "E", name: "通俗解释", status: "used", evidence: "用自己的语言解释了概念含义。", suggestion: "" },
-            { label: "E", name: "举例", status: "missing", evidence: "整段解释没有出现具体例子。", suggestion: "下一次增加一个生活化场景，让不了解概念的人也能理解。" },
-            { label: "A", name: "应用/边界", status: "partial", evidence: "只提到一般用法，没有说明边界。", suggestion: "补充一个不适用场景或常见误解。" },
-          ],
-          nextUse: "下一次解释概念时，在定义和通俗解释后补一个具体例子，再说明适用边界。",
-        }
-      : {
-          frameworkId: "prep",
-          frameworkName: "PREP",
-          summary: "用户明确表达了观点，也提供了一个例子，但理由展开较弱。",
-          steps: [
-            { label: "P", name: "明确观点", status: "used", evidence: "开头直接说明了自己的立场。", suggestion: "" },
-            { label: "R", name: "解释理由", status: "partial", evidence: "只给出了一个较笼统的原因。", suggestion: "补充原因与结论之间的因果联系，并聚焦最重要的理由。" },
-            { label: "E", name: "具体例子", status: "used", evidence: "用一个具体场景支持了观点。", suggestion: "" },
-            { label: "P", name: "收束观点", status: "partial", evidence: "结尾回到观点，但总结不够明确。", suggestion: "最后用一句话重申核心判断。" },
-          ],
-          nextUse: "下一次先用一句话明确观点，再展开一个关键理由和一个具体例子，最后完成总结。",
-        };
-  const sample = {
+  const contentPerformance = {
     mode,
     totalScore: 72,
     dimensions,
@@ -133,21 +106,30 @@ export function buildJsonInstructions(mode: PracticeMode, language: Language) {
     mainProblem: copy.mainProblem,
     mainIssueEvidence: copy.mainIssueEvidence,
     nextStep: copy.nextStep,
-    ...(frameworkDiagnosis ? { frameworkDiagnosis } : {}),
+  };
+  const sample = {
+    contentPerformance,
+    deliveryAnalysis: {
+      fillerCount: 2,
+      fillerWords: [{ word: "然后", count: 2 }],
+      repetitionCount: 1,
+      selfCorrectionCount: 0,
+      feedback: "整体语速由系统客观计算；表达中有少量占位性连接词，下一轮可先确定下一句结构再开口。",
+    },
   };
   return `
 ${copy.jsonOnly} 必须使用以下完全相同的数据结构：
 ${JSON.stringify(sample, null, 2)}
 
 以上 72 分只用于展示 JSON 结构，不是默认分数或建议分数。硬性要求：
-1. JSON 顶层字段必须且只能包含 mode、totalScore、dimensions、summaryTitle、summary、strength、mainProblem、mainIssueEvidence、nextStep；即兴表达和概念解释还必须包含 frameworkDiagnosis；模拟面试不得包含 frameworkDiagnosis。
+1. JSON 顶层字段必须且只能包含 contentPerformance、deliveryAnalysis。contentPerformance 必须且只能包含 mode、totalScore、dimensions、summaryTitle、summary、strength、mainProblem、mainIssueEvidence、nextStep。所有模式都不得包含 frameworkDiagnosis 或任何框架完成度字段。
 2. dimensions 中每一项必须且只能包含 key、name、score、maxScore、diagnosis、evidence。
 3. 四项 score 都必须是 0–25 的整数；maxScore 必须为 25；totalScore 必须严格等于四项 score 之和。
-4. diagnosis 只能是一句话；evidence 只保留1—2句最关键的用户表现，不要复述整段回答。
+4. diagnosis 只能是一句话；evidence 只保留1—2句最关键的用户表现，不要复述整段回答。引用用户原话时必须保持原语言原样，不得翻译、改写或概括。
 5. summaryTitle 和 summary 必须简短清晰：先给结论，再给简短解释；不要堆叠多个问题。
-6. strength 只有在用户确实表现出稳定优势时才填写，否则必须返回空字符串 ""。mainProblem 只保留一个最重要问题；mainIssueEvidence 必须只引用或明确指向与该问题直接对应的用户真实表达，不得使用最低分维度或其他无关内容代替；没有有效证据时返回空字符串 ""，不得虚构。nextStep 必须是具体、可执行的训练动作。
-7. frameworkDiagnosis 不参与 totalScore，不改变四维分数，只用于说明用户本次如何使用参考框架以及下次如何改进。
-8. frameworkDiagnosis 必须在即兴表达和概念解释中出现，并使用输入中提供的 frameworkId、frameworkName 和步骤顺序。steps 中每一项必须且只能包含 label、name、status、evidence、suggestion；status 只能是 used、partial、missing。
-9. used 必须引用用户实际表达中的证据；partial 和 missing 必须给出下一次可执行的改进建议。不要只重复框架名称，也不要把框架缺失当成四维扣分理由。
-10. 所有字段都必须存在，不得省略 strength、summary、mainIssueEvidence、frameworkDiagnosis 或任何其他字段；当字段无有效内容时，按对应说明返回空字符串 ""。`;
+6. strength 只有在用户确实表现出稳定优势时才填写，否则必须返回空字符串 ""。mainProblem 只保留一个最重要问题；mainIssueEvidence 必须只引用或明确指向与该问题直接对应的用户真实表达，引用用户原话时必须保持原语言原样，不得翻译或改写；不得使用最低分维度或其他无关内容代替；没有有效证据时返回空字符串 ""，不得虚构。nextStep 必须是具体、可执行的训练动作。
+7. 推荐框架仅作为作答前的思考辅助，不属于评分标准。评分只评价最终表达本身是否清晰、完整、有逻辑、有说服力，不得检查用户是否严格遵循推荐框架，也不得输出框架诊断。
+8. 所有字段都必须存在，不得省略 strength、summary、mainIssueEvidence 或 deliveryAnalysis 中的字段；当文字字段无有效内容时，按对应说明返回空字符串 ""。
+9. deliveryAnalysis 只做语义判断：根据输入提供的候选及上下文，区分功能性连接词与真实填充词，判断无意义重复和自我修正，并生成一段简短建议。不得重新计算或猜测录音时长、语速、停顿次数或任何客观指标。
+10. fillerCount 只能统计被判断为真实 filler/hesitation 的候选；fillerWords 按表达及确认次数汇总。repetitionCount 只统计无意义重复，不把正常强调、排比或必要复述算作重复。`;
 }

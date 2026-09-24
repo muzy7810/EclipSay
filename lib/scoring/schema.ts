@@ -20,6 +20,12 @@ export const SCORING_DIMENSIONS: Record<PracticeMode, Array<{ key: string; name:
     { key: "credibility_ownership", name: "可信度与个人贡献" },
     { key: "followup_response", name: "追问应对" },
   ],
+  speech: [
+    { key: "task_completion", name: "任务完成度" },
+    { key: "structure_progression", name: "结构与推进" },
+    { key: "audience_purpose", name: "听众与目标意识" },
+    { key: "content_response", name: "内容与回应质量" },
+  ],
 };
 
 const dimensionSchema = z.object({
@@ -47,7 +53,7 @@ const frameworkDiagnosisSchema = z.object({
   nextUse: z.string().trim().min(8).max(300),
 }).strict();
 export const scoringResultSchema = z.object({
-  mode: z.enum(["impromptu", "concept", "defense"]),
+  mode: z.enum(["impromptu", "concept", "defense", "speech"]),
   totalScore: z.number().int().min(0).max(100),
   dimensions: z.array(dimensionSchema).length(4),
   summaryTitle: z.string().trim().min(4).max(140),
@@ -60,6 +66,61 @@ export const scoringResultSchema = z.object({
 }).strict();
 
 export type ScoringResult = z.infer<typeof scoringResultSchema>;
+
+export const deliveryAnalysisSchema = z.object({
+  fillerCount: z.number().int().min(0).max(200),
+  fillerWords: z.array(z.object({
+    word: z.string().trim().min(1).max(30),
+    count: z.number().int().min(1).max(100),
+  }).strict()).max(20),
+  repetitionCount: z.number().int().min(0).max(200),
+  selfCorrectionCount: z.number().int().min(0).max(200),
+  feedback: z.string().trim().min(8).max(360),
+}).strict();
+
+const speakingRateSchema = z.object({
+  value: z.number().int().min(0).max(2000),
+  unit: z.enum(["chars_per_minute", "words_per_minute"]),
+  level: z.enum(["slow", "normal", "fast"]),
+}).strict();
+
+const pauseAnalysisSchema = z.object({
+  status: z.enum(["available", "unavailable"]),
+  source: z.enum(["word", "sentence"]).optional(),
+  pauseCount: z.number().int().min(0).optional(),
+  significantPauseCount: z.number().int().min(0).optional(),
+  longPauseCount: z.number().int().min(0).optional(),
+  averagePauseMs: z.number().int().min(0).optional(),
+  longestPauseMs: z.number().int().min(0).optional(),
+  totalPauseMs: z.number().int().min(0).optional(),
+}).strict();
+
+export const deliveryPerformanceSchema = z.object({
+  status: z.enum(["available", "unavailable"]),
+  metricsVersion: z.literal(1).optional(),
+  recordingDurationMs: z.number().int().min(0).optional(),
+  effectiveUnitCount: z.number().int().min(0).optional(),
+  speakingRate: speakingRateSchema.optional(),
+  fluency: z.object({
+    fillerCandidateCount: z.number().int().min(0),
+    fillerCount: z.number().int().min(0),
+    fillerWords: z.array(z.object({ word: z.string(), count: z.number().int().min(1) }).strict()),
+    repetitionCandidateCount: z.number().int().min(0),
+    repetitionCount: z.number().int().min(0),
+    selfCorrectionCount: z.number().int().min(0),
+    feedback: z.string(),
+  }).strict().optional(),
+  pauseAnalysis: pauseAnalysisSchema.optional(),
+}).strict();
+
+export const evaluationResultSchema = z.object({
+  schemaVersion: z.literal(2),
+  contentPerformance: scoringResultSchema,
+  deliveryPerformance: deliveryPerformanceSchema,
+}).strict();
+
+export type DeliveryAnalysis = z.infer<typeof deliveryAnalysisSchema>;
+export type EvaluationResult = z.infer<typeof evaluationResultSchema>;
 
 function repairTotalScore(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
@@ -247,4 +308,35 @@ export function parseScoringText(content: string, expectedMode: PracticeMode): S
   const end = trimmed.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("评分结果不是有效 JSON。");
   return validateScoringResult(JSON.parse(trimmed.slice(start, end + 1)), expectedMode);
+}
+
+function parseJsonText(content: string) {
+  const trimmed = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("评分结果不是有效 JSON。");
+  return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+}
+
+export function parseEvaluationModelText(content: string, expectedMode: PracticeMode) {
+  const value = parseJsonText(content);
+  if (!isRecord(value)) throw new Error("评分结果不是有效对象。");
+  return {
+    contentPerformance: validateScoringResult(value.contentPerformance, expectedMode),
+    deliveryAnalysis: deliveryAnalysisSchema.parse(value.deliveryAnalysis),
+  };
+}
+
+export function validateEvaluationResult(value: unknown, expectedMode: PracticeMode): EvaluationResult {
+  if (isRecord(value) && value.schemaVersion === 2) {
+    const parsed = evaluationResultSchema.parse(value);
+    if (parsed.contentPerformance.mode !== expectedMode) throw new Error("评分模式不匹配。");
+    validateScoringResult(parsed.contentPerformance, expectedMode);
+    return parsed;
+  }
+  return {
+    schemaVersion: 2,
+    contentPerformance: validateScoringResult(value, expectedMode),
+    deliveryPerformance: { status: "unavailable" },
+  };
 }

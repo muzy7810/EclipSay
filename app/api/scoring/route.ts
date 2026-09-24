@@ -1,4 +1,5 @@
-import type { PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
+import type { DeliveryObservation, PracticeMode, QuestionDifficulty } from "@/lib/practice-session";
+import type { Language } from "@/lib/i18n";
 import { FRAMEWORK_LIBRARY } from "@/lib/frameworks/library";
 import { QUESTION_TYPES } from "@/lib/frameworks/question-types";
 import type { FrameworkId, FrameworkSnapshot, QuestionTypeId } from "@/lib/frameworks/types";
@@ -9,7 +10,9 @@ import { enforceRateLimit } from "@/lib/api-rate-limit";
 type ScoringRequest = {
   mode?: PracticeMode;
   difficulty?: QuestionDifficulty;
-  turns?: Array<{ question?: string; answer?: string }>;
+  trainingLanguage?: Language;
+  feedbackLanguage?: Language;
+  turns?: Array<{ question?: string; answer?: string; deliveryObservation?: DeliveryObservation }>;
   task?: ImpromptuTask;
   questionTypeId?: QuestionTypeId;
   recommendedFrameworkId?: FrameworkId;
@@ -27,8 +30,16 @@ function parseTask(value: unknown): ImpromptuTask | undefined {
   const scenario = typeof value.scenario === "string" ? value.scenario.trim() : "";
   const audience = typeof value.audience === "string" ? value.audience.trim() : "";
   const objective = typeof value.objective === "string" ? value.objective.trim() : "";
+  const duration = typeof value.duration === "string" ? value.duration.trim() : "";
+  const interactionMode = value.interactionMode === "none" || value.interactionMode === "optional" || value.interactionMode === "qa"
+    ? value.interactionMode
+    : undefined;
+  const maxFollowUpsValue = Number(value.maxFollowUps);
+  const maxFollowUps = Number.isInteger(maxFollowUpsValue) && maxFollowUpsValue >= 0 && maxFollowUpsValue <= 3
+    ? maxFollowUpsValue
+    : undefined;
   if (!topic || !scenario || !audience || !objective) return undefined;
-  return { topic, scenario, audience, objective };
+  return { topic, scenario, audience, objective, ...(duration ? { duration } : {}), interactionMode, maxFollowUps };
 }
 
 function parseQuestionTypeId(value: unknown): QuestionTypeId | undefined {
@@ -53,7 +64,34 @@ function parseFrameworkSnapshot(value: unknown): FrameworkSnapshot | undefined {
   return { id: value.id as FrameworkId, name: value.name.trim(), fullName: value.fullName.trim(), steps };
 }
 
-const VALID_MODES: PracticeMode[] = ["impromptu", "concept", "defense"];
+function parseDeliveryObservation(value: unknown): DeliveryObservation | undefined {
+  if (!isRecord(value) || typeof value.rawTranscript !== "string") return undefined;
+  const rawTranscript = value.rawTranscript.trim();
+  const recordingDurationMs = Number(value.recordingDurationMs);
+  if (!rawTranscript || rawTranscript.length > 6000 || !Number.isFinite(recordingDurationMs) || recordingDurationMs <= 0 || recordingDurationMs > 3_600_000) return undefined;
+  const asrAudioDurationMs = Number(value.asrAudioDurationMs);
+  let timing: DeliveryObservation["timing"] = { source: "none" };
+  if (isRecord(value.timing) && ["none", "sentence", "word"].includes(String(value.timing.source))) {
+    const source = value.timing.source as "none" | "sentence" | "word";
+    const segments = Array.isArray(value.timing.segments) ? value.timing.segments.slice(0, 5000).flatMap((segment) => {
+      if (!isRecord(segment) || typeof segment.text !== "string") return [];
+      const startMs = Number(segment.startMs);
+      const endMs = Number(segment.endMs);
+      return Number.isFinite(startMs) && Number.isFinite(endMs) && startMs >= 0 && endMs >= startMs
+        ? [{ text: segment.text.slice(0, 100), startMs, endMs }]
+        : [];
+    }) : undefined;
+    timing = { source, ...(segments?.length ? { segments } : {}) };
+  }
+  return {
+    rawTranscript,
+    recordingDurationMs: Math.round(recordingDurationMs),
+    ...(Number.isFinite(asrAudioDurationMs) && asrAudioDurationMs > 0 ? { asrAudioDurationMs: Math.round(asrAudioDurationMs) } : {}),
+    timing,
+  };
+}
+
+const VALID_MODES: PracticeMode[] = ["impromptu", "concept", "defense", "speech"];
 const VALID_DIFFICULTIES: QuestionDifficulty[] = ["简单", "普通", "困难"];
 
 function parseRequest(body: ScoringRequest): ScoringInput | null {
@@ -64,6 +102,7 @@ function parseRequest(body: ScoringRequest): ScoringInput | null {
   const turns = body.turns.map((turn) => ({
     question: turn.question?.trim() ?? "",
     answer: turn.answer?.trim() ?? "",
+    deliveryObservation: parseDeliveryObservation(turn.deliveryObservation),
   }));
   if (turns.some((turn) => !turn.question || !turn.answer || turn.question.length > 1000 || turn.answer.length > 6000)) {
     return null;
@@ -72,6 +111,9 @@ function parseRequest(body: ScoringRequest): ScoringInput | null {
   return {
     mode: body.mode,
     difficulty: body.difficulty,
+    trainingLanguage: body.trainingLanguage === "en" ? "en" : "zh",
+    // 结果页的固定标题和 AI 点评统一使用中文；题目、回答和引用证据仍按原文传入，
+    // 评分 prompt 会明确要求引用内容不得翻译或改写。
     feedbackLanguage: "zh",
     turns,
     task: parseTask(body.task),

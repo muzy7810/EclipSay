@@ -10,7 +10,7 @@ const server = await createServer({
 try {
   const { createRetrySession, createSession } = await server.ssrLoadModule("/lib/practice-session.ts");
 
-  for (const mode of ["impromptu", "concept", "defense"]) {
+  for (const mode of ["impromptu", "concept", "defense", "speech"]) {
     const source = createSession(mode, undefined, "zh");
     const original = source.turns[0];
     const retry = createRetrySession(source);

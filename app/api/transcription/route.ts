@@ -1,11 +1,20 @@
 import { enforceRateLimit } from "@/lib/api-rate-limit";
+import type { DeliveryTimingSegment } from "@/lib/practice-session";
+
+type TencentWord = { word?: string; start_time?: number; end_time?: number };
+type TencentSentence = {
+  text?: string;
+  start_time?: number;
+  end_time?: number;
+  word_list?: TencentWord[];
+};
 
 type TencentFlashResult = {
   code?: number;
   message?: string;
   request_id?: string;
   audio_duration?: number;
-  flash_result?: Array<{ text?: string }>;
+  flash_result?: Array<{ text?: string; sentence_list?: TencentSentence[] }>;
 };
 
 type TencentSentenceResult = {
@@ -13,6 +22,7 @@ type TencentSentenceResult = {
     RequestId?: string;
     Result?: string;
     AudioDuration?: number;
+    WordList?: Array<{ Word?: string; StartTime?: number; EndTime?: number }>;
     Error?: { Code?: string; Message?: string };
   };
 };
@@ -114,9 +124,12 @@ function splitWav(audioBuffer: ArrayBuffer, secondsPerChunk = 50) {
   const blockAlign = channels * (bitsPerSample / 8);
   const maxPcmBytes = Math.floor((bytesPerSecond * secondsPerChunk) / blockAlign) * blockAlign;
   const pcm = bytes.subarray(dataStart, dataStart + dataLength);
-  const chunks: Uint8Array[] = [];
+  const chunks: Array<{ wav: Uint8Array; startMs: number }> = [];
   for (let offset = 0; offset < pcm.length; offset += maxPcmBytes) {
-    chunks.push(createPcmWav(pcm.subarray(offset, Math.min(offset + maxPcmBytes, pcm.length)), sampleRate, channels, bitsPerSample));
+    chunks.push({
+      wav: createPcmWav(pcm.subarray(offset, Math.min(offset + maxPcmBytes, pcm.length)), sampleRate, channels, bitsPerSample),
+      startMs: Math.round((offset / bytesPerSecond) * 1000),
+    });
   }
   return chunks;
 }
@@ -145,7 +158,7 @@ async function recognizeSentenceChunk(
     FilterModal: 0,
     FilterPunc: 0,
     ConvertNumMode: 1,
-    WordInfo: 0,
+    WordInfo: 1,
   });
   const signedHeaders = "content-type;host";
   const canonicalHeaders = `content-type:${contentType}\nhost:${host}\n`;
@@ -187,6 +200,13 @@ async function recognizeSentenceChunk(
     transcript: payload.Response?.Result?.trim() || "",
     requestId: payload.Response?.RequestId,
     audioDurationMs: payload.Response?.AudioDuration || 0,
+    timingSegments: (payload.Response?.WordList ?? []).flatMap((word) => (
+      typeof word.Word === "string"
+      && typeof word.StartTime === "number"
+      && typeof word.EndTime === "number"
+        ? [{ text: word.Word, startMs: word.StartTime, endMs: word.EndTime }]
+        : []
+    )),
   };
 }
 
@@ -198,13 +218,41 @@ async function recognizeWithSentenceApi(
   signal: AbortSignal,
 ) {
   const chunks = splitWav(audioBuffer);
-  const results = await Promise.all(chunks.map((chunk) => recognizeSentenceChunk(chunk, engine, secretId, secretKey, signal)));
+  const results = await Promise.all(chunks.map(async (chunk) => ({
+    ...(await recognizeSentenceChunk(chunk.wav, engine, secretId, secretKey, signal)),
+    startMs: chunk.startMs,
+  })));
   return {
     transcript: results.map((result) => result.transcript).filter(Boolean).join("\n").trim(),
     requestId: results.map((result) => result.requestId).filter(Boolean).join(","),
     audioDurationMs: results.reduce((total, result) => total + result.audioDurationMs, 0),
     chunkCount: chunks.length,
+    timing: {
+      source: "word" as const,
+      segments: results.flatMap((result) => result.timingSegments.map((segment) => ({
+        ...segment,
+        startMs: segment.startMs + result.startMs,
+        endMs: segment.endMs + result.startMs,
+      }))),
+    },
   };
+}
+
+function normalizeFlashTiming(payload: TencentFlashResult) {
+  const sentences = payload.flash_result?.flatMap((result) => result.sentence_list ?? []) ?? [];
+  const words: DeliveryTimingSegment[] = sentences.flatMap((sentence) => (sentence.word_list ?? []).flatMap((word) => (
+    typeof word.word === "string" && typeof word.start_time === "number" && typeof word.end_time === "number"
+      ? [{ text: word.word, startMs: word.start_time, endMs: word.end_time }]
+      : []
+  )));
+  if (words.length) return { source: "word" as const, segments: words };
+  const sentenceSegments: DeliveryTimingSegment[] = sentences.flatMap((sentence) => (
+    typeof sentence.text === "string" && typeof sentence.start_time === "number" && typeof sentence.end_time === "number"
+      ? [{ text: sentence.text, startMs: sentence.start_time, endMs: sentence.end_time }]
+      : []
+  ));
+  if (sentenceSegments.length) return { source: "sentence" as const, segments: sentenceSegments };
+  return { source: "none" as const };
 }
 
 async function createSignature(source: string, secretKey: string) {
@@ -281,7 +329,7 @@ export async function POST(request: Request) {
     speaker_diarization: "0",
     timestamp: String(Math.floor(Date.now() / 1000)),
     voice_format: "wav",
-    word_info: "0",
+    word_info: "1",
   });
   parameters.sort();
   const requestPath = `asr.cloud.tencent.com/asr/flash/v1/${appId}?${parameters.toString()}`;
@@ -351,6 +399,7 @@ export async function POST(request: Request) {
         transcript: fallback.transcript,
         requestId: fallback.requestId,
         audioDurationMs: fallback.audioDurationMs,
+        timing: fallback.timing.segments.length ? fallback.timing : { source: "none" },
       });
     }
 
@@ -368,6 +417,7 @@ export async function POST(request: Request) {
       transcript,
       requestId: payload.request_id,
       audioDurationMs: payload.audio_duration,
+      timing: normalizeFlashTiming(payload),
     });
   } catch (error) {
     if (error instanceof TencentApiFailure) {

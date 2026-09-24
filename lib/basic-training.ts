@@ -1,5 +1,7 @@
+import type { Language } from "./i18n";
 import type { FrameworkId, FrameworkSnapshot } from "./frameworks/types";
 import { getFramework } from "./frameworks/library";
+import { getBasicFrameworkCopy } from "./frameworks/basic-english";
 import type { QuestionDifficulty } from "./practice-session";
 
 export interface BasicImpromptuTopic {
@@ -52,6 +54,50 @@ export const BASIC_IMPROMPTU_TOPICS: BasicImpromptuTopic[] = [
   { id: "bt41", text: "科技与人性", difficulty: "困难" },
 ];
 
+export const BASIC_IMPROMPTU_TOPICS_EN: BasicImpromptuTopic[] = [
+  { id: "ebt01", text: "Solitude", difficulty: "简单" },
+  { id: "ebt02", text: "Choice", difficulty: "简单" },
+  { id: "ebt03", text: "Failure", difficulty: "简单" },
+  { id: "ebt04", text: "Freedom", difficulty: "简单" },
+  { id: "ebt05", text: "Competition", difficulty: "简单" },
+  { id: "ebt06", text: "Friendship", difficulty: "简单" },
+  { id: "ebt07", text: "Family", difficulty: "简单" },
+  { id: "ebt08", text: "Travel", difficulty: "简单" },
+  { id: "ebt09", text: "Reading", difficulty: "简单" },
+  { id: "ebt10", text: "Exercise", difficulty: "简单" },
+  { id: "ebt11", text: "Habits", difficulty: "简单" },
+  { id: "ebt12", text: "Procrastination", difficulty: "简单" },
+  { id: "ebt13", text: "Focus", difficulty: "简单" },
+  { id: "ebt14", text: "Happiness", difficulty: "简单" },
+  { id: "ebt15", text: "Loneliness", difficulty: "简单" },
+  { id: "ebt16", text: "Social Media", difficulty: "普通" },
+  { id: "ebt17", text: "Artificial Intelligence", difficulty: "普通" },
+  { id: "ebt18", text: "University Life", difficulty: "普通" },
+  { id: "ebt19", text: "Filter Bubbles", difficulty: "普通" },
+  { id: "ebt20", text: "Short Videos", difficulty: "普通" },
+  { id: "ebt21", text: "Efficiency", difficulty: "普通" },
+  { id: "ebt22", text: "AI and Learning", difficulty: "普通" },
+  { id: "ebt23", text: "City Life", difficulty: "普通" },
+  { id: "ebt24", text: "Online Socializing", difficulty: "普通" },
+  { id: "ebt25", text: "Youth Anxiety", difficulty: "普通" },
+  { id: "ebt26", text: "Meaning of Work", difficulty: "普通" },
+  { id: "ebt27", text: "Teamwork", difficulty: "普通" },
+  { id: "ebt28", text: "Emotional Management", difficulty: "普通" },
+  { id: "ebt29", text: "Consumerism", difficulty: "普通" },
+  { id: "ebt30", text: "Education Equality", difficulty: "普通" },
+  { id: "ebt31", text: "Technology Ethics", difficulty: "困难" },
+  { id: "ebt32", text: "Algorithmic Bias", difficulty: "困难" },
+  { id: "ebt33", text: "Public Trust", difficulty: "困难" },
+  { id: "ebt34", text: "Social Mobility", difficulty: "困难" },
+  { id: "ebt35", text: "Freedom and Rules", difficulty: "困难" },
+  { id: "ebt36", text: "Personal Privacy", difficulty: "困难" },
+  { id: "ebt37", text: "Information Overload", difficulty: "困难" },
+  { id: "ebt38", text: "Fairness and Efficiency", difficulty: "困难" },
+  { id: "ebt39", text: "Cultural Identity", difficulty: "困难" },
+  { id: "ebt40", text: "Climate Change", difficulty: "困难" },
+  { id: "ebt41", text: "Technology and Humanity", difficulty: "困难" },
+];
+
 export const BASIC_REFERENCE_FRAMEWORK_IDS: FrameworkId[] = [
   "prep",
   "what_so_what_now_what",
@@ -71,6 +117,15 @@ const FRAMEWORK_KEYWORDS: Array<{ keywords: string[]; frameworkId: FrameworkId }
   { keywords: ["什么", "意义", "价值", "自由", "幸福", "靠谱", "责任", "伦理", "认同", "人性", "规则"], frameworkId: "definition_reason_example_boundary" },
 ];
 
+const FRAMEWORK_KEYWORDS_EN: Array<{ keywords: string[]; frameworkId: FrameworkId }> = [
+  { keywords: ["compare", "comparison", "versus", " vs", "trade-off", "tradeoff", "fairness and efficiency", "freedom and rules"], frameworkId: "criteria_comparison" },
+  { keywords: ["why", "reason", "reasons", "anxiety", "addiction", "causes", "behind"], frameworkId: "cause_tree" },
+  { keywords: ["solve", "solution", "improve", "reduce", "efficiency", "management", "how to"], frameworkId: "problem_cause_solution" },
+  { keywords: ["trend", "change", "impact", "future", "development", "city", "social media", "online", "network", "information", "artificial intelligence", " ai", "technology", "short video"], frameworkId: "what_so_what_now_what" },
+  { keywords: ["experience", "failure", "success", "travel", "friendship", "growth", "story", "memory", "teamwork"], frameworkId: "star" },
+  { keywords: ["what", "meaning", "value", "freedom", "happiness", "responsibility", "ethics", "identity", "humanity", "rules"], frameworkId: "definition_reason_example_boundary" },
+];
+
 export const BASIC_IMPROMPTU_TOPIC_PROMPT = `你不是在生成问题，也不是在生成完整演讲任务。你正在生成一个简短、开放、可自由发挥的表达主题。
 要求：
 - 主题优先为一个词或短短语，中文一般 2–10 个汉字；
@@ -82,12 +137,28 @@ export const BASIC_IMPROMPTU_TOPIC_PROMPT = `你不是在生成问题，也不�
 - 为这个主题从给定参考框架中选择一个最合适的参考框架，只选择一个；
 - 参考框架要服务于主题，不要总是选择同一个框架；分析类主题优先考虑原因或趋势框架，比较类主题优先考虑比较框架，经历类主题优先考虑 STAR，问题类主题优先考虑问题解决框架。';`;
 
+export const BASIC_IMPROMPTU_TOPIC_PROMPT_EN = `You are not generating a question or a full speech task. Generate one short, open-ended speaking topic.
+Requirements:
+- Prefer a noun phrase of roughly 1–5 English words;
+- Do not write a question or use a question mark;
+- Do not include a scenario, audience, objective, or instructions;
+- Leave room for the user to give an opinion, share an experience, analyze a phenomenon, describe a feeling, or discuss causes and effects;
+- Keep topics diverse across everyday life, personal growth, society, technology, culture, work, and relationships;
+- Choose exactly one reference framework from the provided options;
+- Match the framework to the topic rather than always choosing the same one; analysis topics should favor cause or trend frameworks, comparison topics should favor comparison frameworks, experience topics should favor STAR, and problem topics should favor problem-solution frameworks.`;
+
+export function getBasicImpromptuTopicPrompt(language: Language) {
+  return language === "en" ? BASIC_IMPROMPTU_TOPIC_PROMPT_EN : BASIC_IMPROMPTU_TOPIC_PROMPT;
+}
+
 export function selectBasicImpromptuTopic(
   difficulty: QuestionDifficulty,
   excludedIds: string[] = [],
   randomValue = Math.random(),
+  language: Language = "zh",
 ): BasicImpromptuTopic {
-  const pool = BASIC_IMPROMPTU_TOPICS.filter((topic) => topic.difficulty === difficulty);
+  const topics = language === "en" ? BASIC_IMPROMPTU_TOPICS_EN : BASIC_IMPROMPTU_TOPICS;
+  const pool = topics.filter((topic) => topic.difficulty === difficulty);
   const excluded = new Set(excludedIds);
   const available = pool.filter((topic) => !excluded.has(topic.id) && !excluded.has(topic.text));
   const candidates = available.length ? available : pool;
@@ -95,9 +166,10 @@ export function selectBasicImpromptuTopic(
   return candidates[Math.max(index, 0)];
 }
 
-export function selectReferenceFrameworkForTopic(topic: string): FrameworkId {
+export function selectReferenceFrameworkForTopic(topic: string, language: Language = "zh"): FrameworkId {
   const normalized = topic.trim().toLocaleLowerCase();
-  for (const item of FRAMEWORK_KEYWORDS) {
+  const keywordGroups = language === "en" ? FRAMEWORK_KEYWORDS_EN : FRAMEWORK_KEYWORDS;
+  for (const item of keywordGroups) {
     if (item.keywords.some((keyword) => normalized.includes(keyword.toLocaleLowerCase()))) {
       return item.frameworkId;
     }
@@ -105,9 +177,9 @@ export function selectReferenceFrameworkForTopic(topic: string): FrameworkId {
   return "prep";
 }
 
-export function getBasicFrameworkSnapshot(frameworkId: FrameworkId): FrameworkSnapshot {
+export function getBasicFrameworkSnapshot(frameworkId: FrameworkId, language: Language = "zh"): FrameworkSnapshot {
   const framework = getFramework(frameworkId);
-  const copy = framework.copy.zh;
+  const copy = getBasicFrameworkCopy(framework, language) ?? framework.copy.zh;
   return {
     id: framework.id,
     name: copy.name,

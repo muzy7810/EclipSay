@@ -40,7 +40,15 @@ try {
   }
 
   const impromptuTurn = createSession("impromptu", undefined, "zh").turns[0];
+  const impromptuTurnEn = createSession("impromptu", undefined, "en").turns[0];
   assert.ok(impromptuTurn.question);
+  assert.ok(impromptuTurnEn.question);
+  assert.ok(impromptuTurnEn.recommendedFrameworkId);
+  assert.ok(impromptuTurnEn.frameworkSnapshot);
+  assert.ok(impromptuTurnEn.question.split(/\s+/).length <= 5);
+  assert.ok(impromptuTurnEn.frameworkSnapshot.steps.every((step) => !/[\u4e00-\u9fff]/.test(`${step.name}${step.instruction}`)));
+  assert.equal(impromptuTurnEn.questionTypeId, undefined);
+  assert.equal(impromptuTurnEn.alternativeFrameworkIds, undefined);
   assert.ok(impromptuTurn.recommendedFrameworkId);
   assert.ok(impromptuTurn.frameworkSnapshot);
   assert.equal(impromptuTurn.task, undefined);
@@ -49,11 +57,35 @@ try {
   assert.equal(impromptuTurn.selectedFrameworkId, undefined);
 
   const conceptTurn = createSession("concept", undefined, "zh").turns[0];
+  const conceptTurnEn = createSession("concept", undefined, "en").turns[0];
   assert.ok(conceptTurn.question);
+  assert.ok(conceptTurnEn.frameworkSnapshot);
+  assert.ok(conceptTurnEn.frameworkSnapshot.steps.every((step) => !/[\u4e00-\u9fff]/.test(`${step.name}${step.instruction}`)));
   assert.ok(conceptTurn.recommendedFrameworkId);
   assert.ok(conceptTurn.frameworkSnapshot);
   assert.equal(conceptTurn.alternativeFrameworkIds, undefined);
   assert.equal(conceptTurn.selectedFrameworkId, undefined);
+
+  const speechSession = createSession("speech", undefined, "zh");
+  const speechSessionEn = createSession("speech", undefined, "en");
+  const speechTurn = speechSession.turns[0];
+  const speechTurnEn = speechSessionEn.turns[0];
+  assert.ok(speechTurn.context && speechTurn.question && speechTurn.topic);
+  assert.ok(speechTurnEn.context && speechTurnEn.question && speechTurnEn.topic);
+  assert.ok(speechTurn.task?.scenario && speechTurn.task?.audience && speechTurn.task?.objective && speechTurn.task?.duration);
+  assert.ok(speechTurnEn.task?.scenario && speechTurnEn.task?.audience && speechTurnEn.task?.objective && speechTurnEn.task?.duration);
+  assert.ok([60, 90, 120, 180, 240, 300].includes(speechTurn.task?.speechDurationSeconds));
+  assert.ok([60, 90, 120, 180, 240, 300].includes(speechTurnEn.task?.speechDurationSeconds));
+  assert.equal(speechTurn.task?.preparationDurationSeconds, undefined);
+  assert.equal(speechTurnEn.task?.preparationDurationSeconds, undefined);
+  assert.ok(["none", "optional", "qa"].includes(speechTurn.task?.interactionMode));
+  assert.ok(Number.isInteger(speechTurn.task?.maxFollowUps) && speechSession.followUpCount === speechTurn.task.maxFollowUps);
+  assert.ok(["none", "optional", "qa"].includes(speechTurnEn.task?.interactionMode));
+  assert.ok(Number.isInteger(speechTurnEn.task?.maxFollowUps) && speechSessionEn.followUpCount === speechTurnEn.task.maxFollowUps);
+  assert.ok(speechTurn.question.length <= 40);
+  assert.ok(speechTurnEn.question.length <= 100);
+  assert.equal(speechTurn.recommendedFrameworkId, undefined);
+  assert.equal(speechTurnEn.frameworkSnapshot, undefined);
 
   console.log("[question types] PASS");
 } finally {

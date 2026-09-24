@@ -5,6 +5,7 @@ import { getUi, type Language } from "@/lib/i18n";
 
 export type MicrophoneState = "idle" | "requesting" | "granted" | "denied" | "unsupported" | "error";
 export type RecorderState = "idle" | "recording" | "recorded";
+export type RecordedAudio = { blob: Blob; durationMs: number };
 
 function debugRecorder(message: string, details?: Record<string, unknown>) {
   if (process.env.NODE_ENV !== "production") {
@@ -130,11 +131,11 @@ export function useAudioRecorder(language: Language = "zh") {
     }
   }, [clearAudioUrl, releaseMicrophone, text]);
 
-  const stop = useCallback(() => new Promise<Blob | null>((resolve) => {
+  const stop = useCallback(() => new Promise<RecordedAudio | null>((resolve) => {
     const recorder = recorderRef.current;
     if (!recorder || recorder.state === "inactive") {
       releaseMicrophone();
-      resolve(audioBlob);
+      resolve(audioBlob ? { blob: audioBlob, durationMs: 0 } : null);
       return;
     }
 
@@ -152,7 +153,7 @@ export function useAudioRecorder(language: Language = "zh") {
       settled = true;
       window.clearTimeout(stopTimeout);
       releaseMicrophone();
-      resolve(blob);
+      resolve(blob ? { blob, durationMs } : null);
     };
     const stopTimeout = window.setTimeout(() => {
       setMicrophoneState("error");

@@ -2,7 +2,7 @@ import { createServer } from "vite";
 
 const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true } });
 try {
-  const { parseScoringText, validateScoringResult } = await server.ssrLoadModule("/lib/scoring/schema.ts");
+  const { parseScoringText, validateEvaluationResult, validateScoringResult } = await server.ssrLoadModule("/lib/scoring/schema.ts");
   const valid = {
     mode: "impromptu",
     totalScore: 60,
@@ -33,6 +33,19 @@ try {
   };
 
   validateScoringResult(valid, "impromptu");
+  const wrappedLegacy = validateEvaluationResult(valid, "impromptu");
+  if (wrappedLegacy.schemaVersion !== 2 || wrappedLegacy.deliveryPerformance.status !== "unavailable") throw new Error("旧评分没有正确包装。");
+  validateEvaluationResult({
+    schemaVersion: 2,
+    contentPerformance: valid,
+    deliveryPerformance: { status: "unavailable" },
+  }, "impromptu");
+  const { getScoringPrompt } = await server.ssrLoadModule("/lib/scoring/prompts/index.ts");
+  for (const mode of ["impromptu", "concept", "defense", "speech"]) {
+    const prompt = getScoringPrompt(mode, "zh");
+    if (!prompt.includes("推荐框架仅作为作答前的思考辅助")) throw new Error(`${mode} 缺少框架解耦原则。`);
+    if (prompt.includes("frameworkDiagnosis 独立") || prompt.includes("按输入提供的参考框架步骤逐项判断")) throw new Error(`${mode} 仍在要求框架诊断。`);
+  }
   validateScoringResult({ ...valid, strength: "" }, "impromptu");
   const normalizedEvidence = validateScoringResult({ ...valid, mainIssueEvidence: undefined, main_issue_evidence: "回答中缺少具体支撑。" }, "impromptu");
   if (normalizedEvidence.mainIssueEvidence !== "回答中缺少具体支撑。") throw new Error("主要问题证据没有正确归一化。");
@@ -66,6 +79,19 @@ try {
   if (normalizedEnglish.dimensions.some((item, index) => item.name !== valid.dimensions[index].name)) {
     throw new Error("英文维度名称没有被安全归一化。");
   }
+
+  const { frameworkDiagnosis: _frameworkDiagnosis, ...baseWithoutFramework } = valid;
+  const speech = {
+    ...baseWithoutFramework,
+    mode: "speech",
+    dimensions: [
+      { key: "task_completion", name: "任务完成度", score: 15, maxScore: 25, diagnosis: "基本完成演讲任务。", evidence: "回答围绕任务给出了明确核心信息，但目标推进仍可加强。" },
+      { key: "structure_progression", name: "结构与推进", score: 15, maxScore: 25, diagnosis: "结构基本可辨认。", evidence: "开头提出主题，主体有所展开，但结尾收束较弱。" },
+      { key: "audience_purpose", name: "听众与目标意识", score: 15, maxScore: 25, diagnosis: "能够关注听众。", evidence: "内容提到了听众关心的问题，但与行动目标的连接仍不充分。" },
+      { key: "content_response", name: "内容与回应质量", score: 15, maxScore: 25, diagnosis: "内容基本有效。", evidence: "给出了相关理由并回应追问，但缺少更具体的例子。" },
+    ],
+  };
+  validateScoringResult(speech, "speech");
 
   validateScoringResult({ result: valid }, "impromptu");
   validateScoringResult({ data: { result: valid } }, "impromptu");
