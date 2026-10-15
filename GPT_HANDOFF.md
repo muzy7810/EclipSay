@@ -1,5 +1,7 @@
 # EclipSay V0.2 GPT 交接说明
 
+> 2026-10-15：以下为历史交接内容。当前产品范围和进度请优先阅读 [CURRENT_STATUS.md](./CURRENT_STATUS.md)，不要据此将 IELTS 视为尚未实现。
+
 更新时间：2026-09-23  
 项目根目录：`C:\Users\老猫\Documents\Codex\2026-09-16\referenced-chatgpt-conversation-this-is-an\web`  
 当前分支：`codex/v0.2`  

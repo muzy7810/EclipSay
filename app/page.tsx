@@ -67,18 +67,19 @@ export default function Home() {
 
   function renderLanguageControl(mode: ModeProductConfig) {
     if (mode.supportedLanguages.length === 1) {
-      return <span className="inline-flex h-8 items-center rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600">{languageLabel(mode.supportedLanguages[0])}</span>;
+      return <span className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-muted-foreground">{languageLabel(mode.supportedLanguages[0])}</span>;
     }
 
     return (
-      <div className="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-white p-0.5 text-xs font-medium">
+      <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5 text-xs font-medium">
         {mode.supportedLanguages.map((language) => (
           <button
             key={language}
             type="button"
             disabled={mode.availability === "coming_soon"}
             onClick={() => setModeLanguage(mode.id, language)}
-            className={`rounded-full px-2.5 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+            aria-pressed={(trainingLanguages[mode.id] ?? mode.defaultTrainingLanguage) === language}
+            className={`min-h-10 rounded-md px-3 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
               (trainingLanguages[mode.id] ?? mode.defaultTrainingLanguage) === language
                 ? "bg-primary text-primary-foreground"
                 : "text-slate-500 hover:text-slate-800"
@@ -98,35 +99,28 @@ export default function Home() {
     const available = !comingSoon && (mode.id === "ielts" || isPracticeMode(mode.id));
 
     return (
-      <article
-        key={mode.id}
-        className={`flex flex-col rounded-3xl border bg-white ${
-          prominent
-            ? "min-h-[300px] border-slate-200 p-6 shadow-[0_18px_50px_rgba(15,23,42,.056)] sm:p-7"
-            : "min-h-[220px] border-slate-200/80 p-5"
-        }`}
-      >
+      <article key={mode.id} className={`ds-card flex min-w-0 flex-col p-5 transition-colors sm:p-6 ${comingSoon ? "bg-[var(--ds-surface-subtle)]" : ""}`}>
         <div className="flex items-start justify-between gap-4">
-          <span className={`grid shrink-0 place-items-center rounded-2xl ${prominent ? "size-12" : "size-10"} ${comingSoon ? "bg-slate-100 text-slate-400" : "bg-primary/8 text-primary"}`}>
-            <Icon className={prominent ? "size-5.5" : "size-4.5"} />
+          <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${comingSoon ? "bg-[var(--ds-border)] text-[var(--ds-text-secondary)]" : "bg-[var(--ds-primary-subtle)] text-primary"}`}>
+            <Icon className="size-5" />
           </span>
-          {comingSoon ? <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-500">{t.comingSoon}</span> : null}
+          {comingSoon ? <span className="text-xs font-medium text-muted-foreground">{t.comingSoon}</span> : null}
         </div>
 
-        <h3 className={`mt-5 font-semibold tracking-[-0.02em] text-slate-950 ${prominent ? "text-xl" : "text-lg"}`}>{copy.name}</h3>
-        <p className={`mt-2 leading-6 text-slate-600 ${prominent ? "text-sm sm:text-base" : "text-sm"}`}>{copy.description}</p>
-        {prominent ? <p className="mt-4 text-xs leading-5 text-primary/60">{copy.flowLabel}</p> : null}
+        <h3 className="mt-4 text-lg font-semibold leading-7 text-foreground">{copy.name}</h3>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{copy.description}</p>
+        {prominent ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{copy.flowLabel}</p> : null}
 
-        <div className="mt-auto flex flex-col gap-4 pt-6">
+        <div className="mt-auto flex flex-col gap-3 pt-4">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-medium text-slate-400">{t.trainingLanguageLabel}</span>
+            <span className="text-xs font-medium text-muted-foreground">{t.trainingLanguageLabel}</span>
             {renderLanguageControl(mode)}
           </div>
           <Button
             onClick={() => void startPractice(mode.id)}
             disabled={!available}
-            size={prominent ? "lg" : "default"}
-            className={`w-full rounded-xl ${prominent ? "h-12 text-base" : "h-10 text-sm"} ${available ? "bg-primary text-primary-foreground hover:bg-primary/90" : "bg-slate-100 text-slate-400 hover:bg-slate-100"}`}
+            size="default"
+            className={`w-full ${available ? "ds-primary-button" : "bg-[var(--ds-border)] text-[var(--ds-text-secondary)]"}`}
           >
             {available ? copy.startLabel : t.comingSoon}
             {available ? <ArrowRight className="size-4" /> : null}
@@ -137,38 +131,43 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-[1120px]">
-        <header className="flex items-center justify-between gap-4">
+    <main className="ds-v1 min-h-screen px-4 pb-12 pt-4 sm:px-8 sm:pt-6">
+      <div className="page-shell">
+        <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
           <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
-            <span className="grid size-9 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">E</span>
-            <span className="text-lg font-semibold tracking-[-0.035em] text-slate-950">{t.brandTitle}</span>
+            <span className="brand-mark">E</span>
+            <span className="text-lg font-semibold tracking-[-0.035em] text-foreground">{t.brandTitle}</span>
           </a>
+          <span className="hidden text-xs font-medium text-muted-foreground sm:block">把练习变成清晰的表达</span>
         </header>
 
-        <section className="mt-14">
-          <div className="max-w-2xl">
-            <h1 className="text-3xl font-semibold tracking-[-0.04em] text-slate-950 sm:text-4xl">把想法说清楚，把知识讲明白。</h1>
+        <section className="mt-8 sm:mt-12">
+          <div className="max-w-3xl">
+            <p className="section-kicker">ECLIPSAY · 表达练习</p>
+            <h1 className="page-title mt-3">把想法说清楚，<br className="hidden sm:block" />把知识讲明白。</h1>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">选择一种练习，按自己的节奏准备、录音，再获得具体反馈。</p>
           </div>
 
-          <div className="mt-10">
+          <div className="mt-8 sm:mt-10">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <h2 className="text-xl font-semibold tracking-[-0.025em] text-slate-950">{t.basicTraining}</h2>
-                <p className="mt-1 text-sm text-slate-500">{t.basicTrainingSubtitle}</p>
+                <p className="section-kicker">01 · 从这里开始</p>
+                <h2 className="section-title mt-2">{t.basicTraining}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{t.basicTrainingSubtitle}</p>
               </div>
             </div>
-            <div className="mt-5 grid gap-5 lg:grid-cols-2">
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
               {basicModes.map((mode) => renderModeCard(mode, true))}
             </div>
           </div>
 
-          <div className="mt-12">
+          <div className="mt-10 sm:mt-12">
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.025em] text-slate-950">{t.specializedTraining}</h2>
-              <p className="mt-1 text-sm text-slate-500">{t.specializedTrainingSubtitle}</p>
+              <p className="section-kicker">02 · 针对性练习</p>
+              <h2 className="section-title mt-2">{t.specializedTraining}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t.specializedTrainingSubtitle}</p>
             </div>
-            <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {specializedModes.map((mode) => renderModeCard(mode, false))}
             </div>
           </div>

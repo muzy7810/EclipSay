@@ -3,13 +3,23 @@
 @import "../vendor/shadcn-tailwind-4.13.0.css";
 
 :root {
-  --brand-primary: #3146b8;
-  --shadow-primary-button: 0 8px 20px color-mix(in srgb, var(--brand-primary) 16%, transparent);
-  --background: #f6f7fb; --foreground: #0f172a; --card: #ffffff; --card-foreground: #0f172a;
-  --popover: #ffffff; --popover-foreground: #0f172a; --primary: var(--brand-primary); --primary-foreground: #ffffff;
-  --secondary: #eef1ff; --secondary-foreground: #263996; --muted: #f1f3f8; --muted-foreground: #64748b;
-  --accent: #e7ebff; --accent-foreground: #263996; --destructive: #dc2626; --border: #dfe3ec;
-  --input: #cbd1de; --ring: #8090dc; --radius: 0.75rem;
+  /* EclipSay Design System v1. Scoped to the first-batch pages below. */
+  --ds-primary: #5645d4; --ds-primary-hover: #4939bb; --ds-primary-pressed: #3d2fa3; --ds-primary-subtle: #f0edfc;
+  --ds-background: #f8f8f7; --ds-surface: #ffffff; --ds-surface-subtle: #f4f3f7; --ds-surface-elevated: #ffffff;
+  --ds-border: #e6e5ea; --ds-border-strong: #c8c5d0;
+  --ds-text-primary: #202027; --ds-text-secondary: #595965; --ds-text-muted: #777781; --ds-text-on-primary: #ffffff;
+  --ds-success: #247a56; --ds-success-subtle: #e9f5ee; --ds-warning: #a86512; --ds-warning-subtle: #fff3df;
+  --ds-error: #b43f45; --ds-error-subtle: #fceced; --ds-info: #426a9d; --ds-info-subtle: #eaf1fa;
+  --ds-space-1: 4px; --ds-space-2: 8px; --ds-space-3: 12px; --ds-space-4: 16px; --ds-space-6: 24px; --ds-space-8: 32px; --ds-space-12: 48px;
+  --ds-radius-control: 8px; --ds-radius-card: 12px; --ds-radius-feature: 16px;
+  --ds-shadow-raised: 0 4px 12px rgb(32 32 39 / 8%);
+  --brand-primary: #235d63;
+  --shadow-primary-button: 0 10px 24px color-mix(in srgb, var(--brand-primary) 18%, transparent);
+  --background: #f5f5f0; --foreground: #19313a; --card: #ffffff; --card-foreground: #19313a;
+  --popover: #ffffff; --popover-foreground: #19313a; --primary: var(--brand-primary); --primary-foreground: #ffffff;
+  --secondary: #e8f0ed; --secondary-foreground: #194c51; --muted: #ecefe9; --muted-foreground: #607078;
+  --accent: #dceae6; --accent-foreground: #194c51; --destructive: #b73434; --border: #dbe2dc;
+  --input: #bdccc6; --ring: #70a7a5; --radius: 0.75rem;
 }
 @theme inline {
   --color-background: var(--background); --color-foreground: var(--foreground); --color-card: var(--card);
@@ -25,8 +35,51 @@
 html { background: var(--background); }
 body {
   min-height: 100vh;
-  background: var(--background);
+  background: radial-gradient(circle at 92% 0%, #e7eee8 0, transparent 32rem), var(--background);
   color: var(--foreground); font-family: var(--font-sans);
 }
 button, a { -webkit-tap-highlight-color: transparent; }
-::selection { background: #dce2ff; color: #1e2d79; }
+::selection { background: #d5e9e3; color: #153c40; }
+
+.page-shell { width: min(100%, 1120px); min-width: 0; margin-inline: auto; }
+.brand-mark { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; border-radius: .65rem; background: #193e43; color: white; font-weight: 700; }
+.section-kicker { color: #46747a; font-size: .72rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.quiet-panel { min-width: 0; border: 1px solid #dce4df; border-radius: 1.25rem; background: rgba(255,255,255,.85); }
+.page-title { min-width: 0; overflow-wrap: anywhere; color: #17313b; font-size: clamp(2rem, 4vw, 3.75rem); line-height: 1.12; font-weight: 700; letter-spacing: -.045em; }
+.section-title { color: #19313a; font-size: clamp(1.2rem, 2vw, 1.5rem); font-weight: 700; letter-spacing: -.025em; }
+.primary-action { min-height: 3rem; border-radius: .8rem; font-weight: 650; }
+.stage-status { display: inline-flex; align-items: center; gap: .45rem; border: 1px solid #d7e5de; border-radius: 99px; padding: .4rem .7rem; background: #edf5f0; color: #245d56; font-size: .78rem; font-weight: 650; }
+.stage-panel { border-top: 1px solid #e4e9e3; margin-top: 2rem; padding-top: 2rem; }
+.ds-v1 {
+  --primary: var(--ds-primary); --primary-foreground: var(--ds-text-on-primary);
+  --background: var(--ds-background); --foreground: var(--ds-text-primary);
+  --card: var(--ds-surface); --card-foreground: var(--ds-text-primary);
+  --secondary: var(--ds-surface-subtle); --secondary-foreground: var(--ds-text-primary);
+  --muted: var(--ds-surface-subtle); --muted-foreground: var(--ds-text-secondary);
+  --accent: var(--ds-primary-subtle); --accent-foreground: var(--ds-primary-pressed);
+  --border: var(--ds-border); --input: var(--ds-border-strong); --ring: var(--ds-primary);
+  background: var(--ds-background); color: var(--ds-text-primary);
+}
+.ds-v1 .brand-mark { border-radius: var(--ds-radius-control); background: var(--ds-primary); }
+.ds-v1 .page-title { color: var(--ds-text-primary); font-size: clamp(2rem, 3.4vw, 2.75rem); line-height: 1.2; letter-spacing: -.035em; }
+.ds-v1 .section-title { color: var(--ds-text-primary); font-size: 1.5rem; line-height: 2rem; }
+.ds-v1 .section-kicker { color: var(--ds-primary); font-size: .75rem; letter-spacing: .08em; }
+.ds-v1 .stage-status { border-color: var(--ds-border); background: var(--ds-surface-subtle); color: var(--ds-text-secondary); }
+.ds-v1 .quiet-panel, .ds-card { border: 1px solid var(--ds-border); border-radius: var(--ds-radius-card); background: var(--ds-surface); box-shadow: none; }
+.ds-card { min-width: 0; }
+.ds-card:hover { border-color: var(--ds-border-strong); }
+.ds-card:focus-within { border-color: var(--ds-primary); }
+.ds-choice { border: 1px solid var(--ds-border); border-radius: var(--ds-radius-card); background: var(--ds-surface); }
+.ds-choice:hover { border-color: var(--ds-border-strong); }
+.ds-choice[aria-pressed="true"] { border-color: var(--ds-primary); background: var(--ds-primary-subtle); }
+.ds-choice:focus-visible, .ds-v1 a:focus-visible, .ds-v1 button:focus-visible { outline: 2px solid var(--ds-primary); outline-offset: 2px; }
+.ds-v1 .ds-primary-button { background: var(--ds-primary); color: var(--ds-text-on-primary); }
+.ds-v1 .ds-primary-button:hover { background: var(--ds-primary-hover); }
+.ds-v1 .ds-primary-button:active { background: var(--ds-primary-pressed); }
+.ds-v1 .ds-primary-button:disabled { background: var(--ds-surface-subtle); color: var(--ds-text-muted); }
+.ds-v1 .ds-secondary-button { border: 1px solid var(--ds-border-strong); background: var(--ds-surface); color: var(--ds-text-primary); }
+.ds-v1 .ds-secondary-button:hover { background: var(--ds-surface-subtle); }
+.ds-v1 .ds-secondary-button:active { background: var(--ds-border); }
+@media (max-width: 640px) {
+  .stage-panel { margin-top: 1.5rem; padding-top: 1.5rem; }
+}

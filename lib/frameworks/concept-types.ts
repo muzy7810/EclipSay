@@ -20,7 +20,6 @@ const CONCEPT_TYPE_BY_TERM_ZH: Record<string, ConceptQuestionTypeId> = {
   "数字鸿沟": "general_concept",
   "复利": "mechanism_concept",
   "公共物品": "general_concept",
-  "边际成本": "confusable_concept",
   "光环效应": "abstract_concept",
   "默认选项": "general_concept",
   "心流": "abstract_concept",
@@ -28,10 +27,7 @@ const CONCEPT_TYPE_BY_TERM_ZH: Record<string, ConceptQuestionTypeId> = {
   "学习曲线": "general_concept",
   "用户画像": "general_concept",
   "口碑营销": "general_concept",
-  "信息茧房": "mechanism_concept",
   "数字原住民": "general_concept",
-  "长尾效应": "mechanism_concept",
-  "飞轮效应": "mechanism_concept",
   "损失厌恶": "abstract_concept",
 
   // 普通
@@ -65,6 +61,10 @@ const CONCEPT_TYPE_BY_TERM_ZH: Record<string, ConceptQuestionTypeId> = {
   "行为经济学": "general_concept",
   "价格弹性": "mechanism_concept",
   "外部性": "mechanism_concept",
+  "边际成本": "confusable_concept",
+  "信息茧房": "mechanism_concept",
+  "长尾效应": "mechanism_concept",
+  "飞轮效应": "mechanism_concept",
 
   // 困难
   "逆向选择": "confusable_concept",

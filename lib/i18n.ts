@@ -102,9 +102,9 @@ const PLANNED_MODE_COPY: Record<PlannedPracticeMode, Record<Language, ModeCopy>>
   ielts: {
     zh: {
       name: "雅思口语",
-      description: "选择 Part 1、Part 2、Part 3 或完整模拟，设置英语口语训练",
+      description: "选择 Part 1、Part 2、Part 3 或完整模拟，完成练习并查看四项评分",
       flowLabel: "选择训练范围 → 保存设置",
-      startLabel: "设置雅思口语训练",
+      startLabel: "开始雅思口语练习",
       preparationHint: "按照考试要求快速组织回答",
       answerLabel: "开始回答",
     },

@@ -70,14 +70,18 @@ export function supportsAudioConversion() {
   return typeof window !== "undefined" && Boolean(getAudioContextConstructor());
 }
 
-export async function convertAudioBlobToWav(audio: Blob) {
+export async function convertAudioBlobToWav(audio: Blob, maxDurationSeconds?: number) {
   const AudioContextClass = getAudioContextConstructor();
   if (!AudioContextClass) throw new Error("当前浏览器无法处理录音格式，请使用最新版 Chrome 或 Edge。");
 
   const context = new AudioContextClass();
   try {
     const decoded = await context.decodeAudioData(await audio.arrayBuffer());
-    return encodeWav(resample(mixToMono(decoded), decoded.sampleRate));
+    const mono = mixToMono(decoded);
+    const capped = maxDurationSeconds === undefined
+      ? mono
+      : mono.subarray(0, Math.min(mono.length, Math.floor(maxDurationSeconds * decoded.sampleRate)));
+    return encodeWav(resample(capped, decoded.sampleRate));
   } catch (error) {
     console.error("audio_conversion_failed", {
       mimeType: audio.type || "unknown",

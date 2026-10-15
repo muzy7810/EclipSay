@@ -11,91 +11,57 @@ export interface BasicImpromptuTopic {
 }
 
 export const BASIC_IMPROMPTU_TOPICS: BasicImpromptuTopic[] = [
-  { id: "bt01", text: "独处", difficulty: "简单" },
-  { id: "bt02", text: "选择", difficulty: "简单" },
-  { id: "bt03", text: "失败", difficulty: "简单" },
-  { id: "bt04", text: "自由", difficulty: "简单" },
-  { id: "bt05", text: "竞争", difficulty: "简单" },
-  { id: "bt06", text: "朋友", difficulty: "简单" },
-  { id: "bt07", text: "家庭", difficulty: "简单" },
-  { id: "bt08", text: "旅行", difficulty: "简单" },
-  { id: "bt09", text: "阅读", difficulty: "简单" },
-  { id: "bt10", text: "运动", difficulty: "简单" },
-  { id: "bt11", text: "习惯", difficulty: "简单" },
-  { id: "bt12", text: "拖延", difficulty: "简单" },
-  { id: "bt13", text: "专注", difficulty: "简单" },
-  { id: "bt14", text: "幸福", difficulty: "简单" },
-  { id: "bt15", text: "孤独", difficulty: "简单" },
-  { id: "bt16", text: "社交媒体", difficulty: "普通" },
-  { id: "bt17", text: "人工智能", difficulty: "普通" },
-  { id: "bt18", text: "大学生活", difficulty: "普通" },
-  { id: "bt19", text: "信息茧房", difficulty: "普通" },
-  { id: "bt20", text: "短视频", difficulty: "普通" },
-  { id: "bt21", text: "效率", difficulty: "普通" },
-  { id: "bt22", text: "AI 与学习", difficulty: "普通" },
-  { id: "bt23", text: "城市生活", difficulty: "普通" },
-  { id: "bt24", text: "网络社交", difficulty: "普通" },
-  { id: "bt25", text: "年轻人的焦虑", difficulty: "普通" },
-  { id: "bt26", text: "工作意义", difficulty: "普通" },
-  { id: "bt27", text: "团队合作", difficulty: "普通" },
-  { id: "bt28", text: "情绪管理", difficulty: "普通" },
-  { id: "bt29", text: "消费主义", difficulty: "普通" },
-  { id: "bt30", text: "教育公平", difficulty: "普通" },
-  { id: "bt31", text: "技术伦理", difficulty: "困难" },
-  { id: "bt32", text: "算法偏见", difficulty: "困难" },
-  { id: "bt33", text: "公共信任", difficulty: "困难" },
-  { id: "bt34", text: "社会流动", difficulty: "困难" },
-  { id: "bt35", text: "自由与规则", difficulty: "困难" },
-  { id: "bt36", text: "个人隐私", difficulty: "困难" },
-  { id: "bt37", text: "信息过载", difficulty: "困难" },
-  { id: "bt38", text: "公平与效率", difficulty: "困难" },
-  { id: "bt39", text: "文化认同", difficulty: "困难" },
-  { id: "bt40", text: "气候变化", difficulty: "困难" },
-  { id: "bt41", text: "科技与人性", difficulty: "困难" },
+  { id: "bt01", text: "你更喜欢独自旅行，还是和朋友一起旅行？", difficulty: "简单" },
+  { id: "bt02", text: "你通常怎样决定周末要做什么？", difficulty: "简单" },
+  { id: "bt03", text: "什么样的地方最适合你专心学习？", difficulty: "简单" },
+  { id: "bt04", text: "你更愿意提前计划，还是边做边调整？", difficulty: "简单" },
+  { id: "bt05", text: "你最近一次改变习惯是因为什么？", difficulty: "简单" },
+  { id: "bt06", text: "遇到难题时，你通常先自己尝试还是请教别人？", difficulty: "简单" },
+  { id: "bt07", text: "你更喜欢在家做饭，还是出去吃饭？", difficulty: "简单" },
+  { id: "bt08", text: "你会怎样向朋友推荐一本喜欢的书？", difficulty: "简单" },
+  { id: "bt09", text: "学校作业更该强调独立完成，还是团队合作？", difficulty: "普通" },
+  { id: "bt10", text: "工作中应优先追求效率，还是留出更多讨论时间？", difficulty: "普通" },
+  { id: "bt11", text: "看新闻时，短视频比长文章更有帮助吗？", difficulty: "普通" },
+  { id: "bt12", text: "买东西时，应更看重低价还是耐用性？", difficulty: "普通" },
+  { id: "bt13", text: "公司应更多采用远程办公，还是面对面协作？", difficulty: "普通" },
+  { id: "bt14", text: "课堂上使用 AI 工具，利大于弊吗？", difficulty: "普通" },
+  { id: "bt15", text: "城市生活更方便，还是小城生活更舒适？", difficulty: "普通" },
+  { id: "bt16", text: "招聘时，应更看重学历还是实际能力？", difficulty: "普通" },
+  { id: "bt17", text: "资源有限时，应优先帮助最困难的人还是让更多人受益？", difficulty: "困难" },
+  { id: "bt18", text: "团队赶进度时，应坚持质量标准还是按期交付？", difficulty: "困难" },
+  { id: "bt19", text: "为减少诈骗，平台应加强实名核验到什么程度？", difficulty: "困难" },
+  { id: "bt20", text: "公共场所限流时，应优先保障居民还是平等开放？", difficulty: "困难" },
+  { id: "bt21", text: "员工表现不错但经常迟到，管理者该如何处理？", difficulty: "困难" },
+  { id: "bt22", text: "学校公开成绩能激励学习，也会增加压力；该公开到什么程度？", difficulty: "困难" },
+  { id: "bt23", text: "城市改造让多数人受益却影响小店经营，应如何取舍？", difficulty: "困难" },
+  { id: "bt24", text: "公司能用 AI 替代部分岗位时，应如何兼顾成本与员工利益？", difficulty: "困难" },
 ];
 
 export const BASIC_IMPROMPTU_TOPICS_EN: BasicImpromptuTopic[] = [
-  { id: "ebt01", text: "Solitude", difficulty: "简单" },
-  { id: "ebt02", text: "Choice", difficulty: "简单" },
-  { id: "ebt03", text: "Failure", difficulty: "简单" },
-  { id: "ebt04", text: "Freedom", difficulty: "简单" },
-  { id: "ebt05", text: "Competition", difficulty: "简单" },
-  { id: "ebt06", text: "Friendship", difficulty: "简单" },
-  { id: "ebt07", text: "Family", difficulty: "简单" },
-  { id: "ebt08", text: "Travel", difficulty: "简单" },
-  { id: "ebt09", text: "Reading", difficulty: "简单" },
-  { id: "ebt10", text: "Exercise", difficulty: "简单" },
-  { id: "ebt11", text: "Habits", difficulty: "简单" },
-  { id: "ebt12", text: "Procrastination", difficulty: "简单" },
-  { id: "ebt13", text: "Focus", difficulty: "简单" },
-  { id: "ebt14", text: "Happiness", difficulty: "简单" },
-  { id: "ebt15", text: "Loneliness", difficulty: "简单" },
-  { id: "ebt16", text: "Social Media", difficulty: "普通" },
-  { id: "ebt17", text: "Artificial Intelligence", difficulty: "普通" },
-  { id: "ebt18", text: "University Life", difficulty: "普通" },
-  { id: "ebt19", text: "Filter Bubbles", difficulty: "普通" },
-  { id: "ebt20", text: "Short Videos", difficulty: "普通" },
-  { id: "ebt21", text: "Efficiency", difficulty: "普通" },
-  { id: "ebt22", text: "AI and Learning", difficulty: "普通" },
-  { id: "ebt23", text: "City Life", difficulty: "普通" },
-  { id: "ebt24", text: "Online Socializing", difficulty: "普通" },
-  { id: "ebt25", text: "Youth Anxiety", difficulty: "普通" },
-  { id: "ebt26", text: "Meaning of Work", difficulty: "普通" },
-  { id: "ebt27", text: "Teamwork", difficulty: "普通" },
-  { id: "ebt28", text: "Emotional Management", difficulty: "普通" },
-  { id: "ebt29", text: "Consumerism", difficulty: "普通" },
-  { id: "ebt30", text: "Education Equality", difficulty: "普通" },
-  { id: "ebt31", text: "Technology Ethics", difficulty: "困难" },
-  { id: "ebt32", text: "Algorithmic Bias", difficulty: "困难" },
-  { id: "ebt33", text: "Public Trust", difficulty: "困难" },
-  { id: "ebt34", text: "Social Mobility", difficulty: "困难" },
-  { id: "ebt35", text: "Freedom and Rules", difficulty: "困难" },
-  { id: "ebt36", text: "Personal Privacy", difficulty: "困难" },
-  { id: "ebt37", text: "Information Overload", difficulty: "困难" },
-  { id: "ebt38", text: "Fairness and Efficiency", difficulty: "困难" },
-  { id: "ebt39", text: "Cultural Identity", difficulty: "困难" },
-  { id: "ebt40", text: "Climate Change", difficulty: "困难" },
-  { id: "ebt41", text: "Technology and Humanity", difficulty: "困难" },
+  { id: "ebt01", text: "Do you prefer traveling alone or with friends?", difficulty: "简单" },
+  { id: "ebt02", text: "How do you decide what to do on a weekend?", difficulty: "简单" },
+  { id: "ebt03", text: "Where can you concentrate best when studying?", difficulty: "简单" },
+  { id: "ebt04", text: "Do you prefer planning ahead or adjusting as you go?", difficulty: "简单" },
+  { id: "ebt05", text: "What made you change a recent habit?", difficulty: "简单" },
+  { id: "ebt06", text: "When stuck, do you try alone first or ask someone?", difficulty: "简单" },
+  { id: "ebt07", text: "Do you prefer cooking at home or eating out?", difficulty: "简单" },
+  { id: "ebt08", text: "How would you recommend a favorite book to a friend?", difficulty: "简单" },
+  { id: "ebt09", text: "Should schoolwork favor independent work or teamwork?", difficulty: "普通" },
+  { id: "ebt10", text: "At work, is speed more valuable than time for discussion?", difficulty: "普通" },
+  { id: "ebt11", text: "Are short videos or long articles better for learning the news?", difficulty: "普通" },
+  { id: "ebt12", text: "When shopping, does low price matter more than durability?", difficulty: "普通" },
+  { id: "ebt13", text: "Should companies favor remote work or face-to-face collaboration?", difficulty: "普通" },
+  { id: "ebt14", text: "Do AI tools help students more than they distract them?", difficulty: "普通" },
+  { id: "ebt15", text: "Is city convenience worth giving up the calm of a smaller town?", difficulty: "普通" },
+  { id: "ebt16", text: "Should hiring prioritize qualifications or demonstrated ability?", difficulty: "普通" },
+  { id: "ebt17", text: "With limited resources, should we help the neediest or benefit more people?", difficulty: "困难" },
+  { id: "ebt18", text: "Under deadline pressure, should a team prioritize quality or delivery?", difficulty: "困难" },
+  { id: "ebt19", text: "How much identity verification is justified to prevent online fraud?", difficulty: "困难" },
+  { id: "ebt20", text: "When access is limited, should local residents receive priority?", difficulty: "困难" },
+  { id: "ebt21", text: "How should a manager handle a strong employee who is often late?", difficulty: "困难" },
+  { id: "ebt22", text: "How much should schools reveal grades if publicity motivates and pressures students?", difficulty: "困难" },
+  { id: "ebt23", text: "How should a city weigh redevelopment benefits against losses to small shops?", difficulty: "困难" },
+  { id: "ebt24", text: "How should a company balance AI cost savings with employees' livelihoods?", difficulty: "困难" },
 ];
 
 export const BASIC_REFERENCE_FRAMEWORK_IDS: FrameworkId[] = [
@@ -126,26 +92,15 @@ const FRAMEWORK_KEYWORDS_EN: Array<{ keywords: string[]; frameworkId: FrameworkI
   { keywords: ["what", "meaning", "value", "freedom", "happiness", "responsibility", "ethics", "identity", "humanity", "rules"], frameworkId: "definition_reason_example_boundary" },
 ];
 
-export const BASIC_IMPROMPTU_TOPIC_PROMPT = `你不是在生成问题，也不是在生成完整演讲任务。你正在生成一个简短、开放、可自由发挥的表达主题。
-要求：
-- 主题优先为一个词或短短语，中文一般 2–10 个汉字；
-- 不要写成问句；
-- 不要包含场景、目标听众或表达目标；
-- 不要出现“请分析”“你是否认为”“假设你正在”“请说服”等指令；
-- 主题要给用户留下自由发挥空间，用户可以选择表达观点、分享经历、分析现象、描述感受或讨论影响；
-- 主题方向应适当多样，覆盖生活、个人成长、社会、科技、文化、工作、人际等不同方向；
-- 为这个主题从给定参考框架中选择一个最合适的参考框架，只选择一个；
-- 参考框架要服务于主题，不要总是选择同一个框架；分析类主题优先考虑原因或趋势框架，比较类主题优先考虑比较框架，经历类主题优先考虑 STAR，问题类主题优先考虑问题解决框架。';`;
+export const BASIC_IMPROMPTU_TOPIC_PROMPT = `生成一道现实中自然成立、用户看到后能立即形成观点的口头表达问题。
+每题只允许一个核心问题，优先使用自然问句。三个难度的题干长度尽量接近，中文统一控制在 15—38 字；英文统一控制在一个简短句子。不要在题末追加“为什么”“你会怎么做”等第二问。
+简单：个人经验、偏好或日常判断。普通：有两个合理立场，需要比较利弊。困难：有明确的价值、利益或目标冲突，没有明显最优答案，需要提出条件、边界或取舍。
+难度来自思考和论证深度，禁止靠增加背景、字数、专业词或多个子问题制造难度。禁止“XX 的边界”“XX 的意义”“不合时宜的 XX”一类作文标题。
+问题应能独立回答，不依赖冷门知识。主题方向保持多样，避免与最近题目近义重复；同批题不能反复使用团建、借钱等同一情境。为问题选择一个合适的参考框架。`;
 
-export const BASIC_IMPROMPTU_TOPIC_PROMPT_EN = `You are not generating a question or a full speech task. Generate one short, open-ended speaking topic.
-Requirements:
-- Prefer a noun phrase of roughly 1–5 English words;
-- Do not write a question or use a question mark;
-- Do not include a scenario, audience, objective, or instructions;
-- Leave room for the user to give an opinion, share an experience, analyze a phenomenon, describe a feeling, or discuss causes and effects;
-- Keep topics diverse across everyday life, personal growth, society, technology, culture, work, and relationships;
-- Choose exactly one reference framework from the provided options;
-- Match the framework to the topic rather than always choosing the same one; analysis topics should favor cause or trend frameworks, comparison topics should favor comparison frameworks, experience topics should favor STAR, and problem topics should favor problem-solution frameworks.`;
+export const BASIC_IMPROMPTU_TOPIC_PROMPT_EN = `Generate one natural question for spoken, impromptu expression. It must have one central question and be immediately answerable without specialist knowledge.
+Keep question lengths similar across difficulties; aim for one concise sentence. Easy: personal experience, preference, or everyday judgment. Medium: two reasonable positions whose benefits and costs can be compared. Hard: a clear conflict of values, interests, or goals with no obvious best answer, inviting conditions, limits, or trade-offs.
+Difficulty comes from reasoning depth, never from a long setup, jargon, multiple subquestions, or an essay-style title. Keep topics diverse and avoid near-duplicates of recent questions. Choose one suitable reference framework.`;
 
 export function getBasicImpromptuTopicPrompt(language: Language) {
   return language === "en" ? BASIC_IMPROMPTU_TOPIC_PROMPT_EN : BASIC_IMPROMPTU_TOPIC_PROMPT;

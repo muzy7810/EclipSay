@@ -400,6 +400,7 @@ export async function POST(request: Request) {
         requestId: fallback.requestId,
         audioDurationMs: fallback.audioDurationMs,
         timing: fallback.timing.segments.length ? fallback.timing : { source: "none" },
+        soePocEnabled: process.env.TENCENT_SOE_POC_ENABLED === "1" && language === "en",
       });
     }
 
@@ -418,6 +419,7 @@ export async function POST(request: Request) {
       requestId: payload.request_id,
       audioDurationMs: payload.audio_duration,
       timing: normalizeFlashTiming(payload),
+      soePocEnabled: process.env.TENCENT_SOE_POC_ENABLED === "1" && language === "en",
     });
   } catch (error) {
     if (error instanceof TencentApiFailure) {

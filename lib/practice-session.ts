@@ -108,7 +108,7 @@ export const MODES: ModeConfig[] = [
     preparationHint: "可以从「观点 · 原因 · 例子」开始组织",
     answerLabel: "开始回答",
     conversationStyle: "围绕一个主题形成有结构的完整表达，重点检查观点、理由、例子和总结。",
-    questionGenerationPrompt: "从广泛主题中生成一个适合即兴表达的开放问题，不限定科技、生活或社会分类。",
+    questionGenerationPrompt: "生成一个自然、简短且只含一个核心问题的即兴题；难度来自论证深度，不来自字数或生僻词。",
     feedbackPrompt: "分析观点明确、结构清晰、论据充分和表达连贯。",
     recommended: true,
   },
@@ -129,7 +129,7 @@ export const MODES: ModeConfig[] = [
     preparationHint: "允许查阅资料。理解后，请用自己的语言向完全不了解它的人解释。",
     answerLabel: "开始解释",
     conversationStyle: "用清晰语言解释术语，重点覆盖定义、通俗解释、例子和应用边界。",
-    questionGenerationPrompt: "从经济、商业、金融、管理、心理、社会、哲学、历史、政治、法律、传播、教育、语言学、计算机、人工智能、数学、统计、物理、生物、环境、医学健康和跨学科通识中选择一个简短术语或名词短语。",
+    questionGenerationPrompt: "从统一审核词库抽取定义稳定的概念，允许先查阅资料，再用定义、通俗解释、例子和应用边界说明。",
     feedbackPrompt: "分析理解准确、通俗易懂、例子恰当和结构完整。",
   },
   {
@@ -170,7 +170,7 @@ export const MODES: ModeConfig[] = [
     preparationHint: "先明确听众、表达目标和核心信息，再组织开头、主体和结尾",
     answerLabel: "开始演讲",
     conversationStyle: "围绕具体场景、目标听众和表达目标完成一段完整演讲，并回应听众对内容的追问。",
-    questionGenerationPrompt: "生成一个包含具体场景、明确听众和表达目标的模拟演讲任务。",
+    questionGenerationPrompt: "生成含标题、身份、听众、简短场景、目标和时长的任务卡；仅在需要回应争议时添加 mustAddress。",
     feedbackPrompt: "分析任务完成度、结构推进、听众与目标意识，以及内容和回应质量。",
   },
 ];
@@ -408,7 +408,7 @@ export function getDifficultyMeta(difficulty: QuestionDifficulty) {
 }
 
 function recentQuestionKey(mode: PracticeMode, language: Language, difficulty: QuestionDifficulty) {
-  return mode === "concept" ? `${mode}:${language}:${difficulty}` : mode;
+  return `${mode}:${language}:${difficulty}`;
 }
 
 function readRecentQuestions(): RecentQuestionHistory {
@@ -429,6 +429,16 @@ function recentConcepts(language: Language, difficulty?: QuestionDifficulty) {
     .flatMap(([, values]) => values);
 }
 
+function recentModeQuestions(mode: PracticeMode, language: Language, difficulty?: QuestionDifficulty) {
+  const history = readRecentQuestions();
+  if (difficulty) return history[recentQuestionKey(mode, language, difficulty)] ?? [];
+  const prefix = `${mode}:${language}:`;
+  return Object.entries(history)
+    .filter(([key]) => key.startsWith(prefix))
+    .flatMap(([, values]) => values)
+    .slice(-20);
+}
+
 function rememberRecentQuestion(mode: PracticeMode, language: Language, difficulty: QuestionDifficulty, value: string) {
   if (typeof window === "undefined") return;
   const history = readRecentQuestions();
@@ -447,7 +457,7 @@ export function drawMainQuestion(
 ): PracticeQuestion {
   const history = readRecentQuestions();
   const key = recentQuestionKey(mode, language, difficulty);
-  const recent = history[key] ?? [];
+  const recent = mode === "concept" ? recentConcepts(language) : mode === "impromptu" ? recentModeQuestions(mode, language) : history[key] ?? [];
   const requestedType = questionTypeId && QUESTION_TYPES[questionTypeId]?.mode === mode ? questionTypeId : undefined;
 
   if (mode === "impromptu") {
@@ -477,7 +487,9 @@ export function drawMainQuestion(
   const candidatePool = typedPool.length ? typedPool : pool;
   const available = candidatePool.filter((question) => !recent.includes(question.id));
   const candidates = available.length ? available : candidatePool;
-  const selected = candidates[Math.floor(Math.random() * candidates.length)];
+  const selected = available.length
+    ? candidates[Math.floor(Math.random() * candidates.length)]
+    : candidates.reduce((oldest, question) => recent.indexOf(question.id) < recent.indexOf(oldest.id) ? question : oldest);
   rememberRecentQuestion(mode, language, difficulty, selected.id);
   return selected;
 }
@@ -491,10 +503,8 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
 export async function requestGeneratedQuestion(mode: PracticeMode, trainingLanguage: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
   const isBasicImpromptuRequest = mode === "impromptu";
   const recent = mode === "concept"
-    ? recentConcepts(trainingLanguage, difficulty)
-    : isBasicImpromptuRequest
-      ? readRecentQuestions().impromptu ?? []
-      : difficulty ? readRecentQuestions()[recentQuestionKey(mode, trainingLanguage, difficulty)] ?? [] : [];
+    ? recentConcepts(trainingLanguage)
+    : recentModeQuestions(mode, trainingLanguage, mode === "impromptu" || mode === "speech" ? undefined : difficulty);
   const response = await fetch("/api/question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -504,7 +514,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, trainingLangu
       language: trainingLanguage,
       difficulty,
       excludeConcepts: mode === "concept" ? recent : undefined,
-      excludeTopics: isBasicImpromptuRequest ? recent : undefined,
+      excludeTopics: isBasicImpromptuRequest || mode === "speech" ? recent : undefined,
     }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
@@ -514,7 +524,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, trainingLangu
   const generated = payload as GeneratedQuestion;
   const normalized = withLearningMeta(mode, generated, trainingLanguage);
 
-  if (mode === "concept" || isBasicImpromptuRequest) rememberRecentQuestion(mode, trainingLanguage, normalized.difficulty, normalized.question);
+  if (mode === "concept" || isBasicImpromptuRequest || mode === "speech") rememberRecentQuestion(mode, trainingLanguage, normalized.difficulty, mode === "speech" ? normalized.topic ?? normalized.question : normalized.question);
   if (process.env.NODE_ENV === "development") {
     console.info("question_generation_result", {
       requestedLanguage: trainingLanguage,

@@ -178,21 +178,21 @@ export default function FeedbackPage() {
     : 0;
 
   return (
-    <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-5xl">
-        <header className="flex items-center justify-between gap-4">
+    <main className="min-h-screen px-4 pb-14 pt-5 sm:px-8 sm:pt-8">
+      <div className="mx-auto max-w-4xl">
+        <header className="flex items-center justify-between gap-4 border-b border-border pb-5">
           <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
-            <span className="grid size-10 place-items-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">E</span>
-            <span className="text-lg font-semibold tracking-[-0.03em] text-slate-950">{brandTitle}</span>
+            <span className="brand-mark">E</span>
+            <span className="text-lg font-semibold tracking-[-0.03em] text-foreground">{brandTitle}</span>
           </a>
-          <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">{t.feedback.completed}</span>
+          <span className="stage-status">{t.feedback.completed}</span>
         </header>
 
-        <div className="mt-10 space-y-6">
-          <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">综合表现</h2>
-          <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[0_18px_50px_rgba(15,23,42,.056)]">
+        <div className="mt-9 flex flex-col gap-5">
+          <h2 className="section-kicker">本次练习 · 综合表现</h2>
+          <section className="quiet-panel order-1 overflow-hidden">
             <div className="grid lg:grid-cols-[210px_1fr]">
-              <div className="border-b border-slate-200 bg-primary/5 p-6 lg:border-b-0 lg:border-r">
+              <div className="border-b border-border bg-primary/5 p-6 lg:border-b-0 lg:border-r">
                 <p className="text-sm font-medium text-slate-500">{t.feedback.score}</p>
                 <div className="mt-3 flex items-end gap-2">
                   <span className="text-6xl font-semibold leading-none tracking-[-0.06em] text-primary">{content.totalScore}</span>
@@ -209,7 +209,7 @@ export default function FeedbackPage() {
             </div>
           </section>
 
-          <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+          <section className="quiet-panel order-2 p-5 sm:p-7">
             <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">本轮表现</h2>
             <div className="mt-6">
               <h3 className="text-sm font-semibold text-slate-900">内容表现</h3>
@@ -246,7 +246,7 @@ export default function FeedbackPage() {
             </div>
           </section>
 
-          <section className="rounded-3xl border border-primary/20 bg-white p-6 shadow-[0_12px_36px_rgba(49,70,196,.06)] sm:p-8">
+          <section className="quiet-panel order-3 p-5 sm:p-7">
             <div className="flex items-center gap-2 text-primary"><MessageSquareQuote className="size-5" /><h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">本轮最该改的一件事</h2></div>
             <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1fr]">
               <div><p className="text-xs font-semibold text-slate-400">问题</p><p className="mt-2 text-lg font-semibold leading-7 text-slate-900">{content.mainProblem}</p></div>
@@ -256,7 +256,7 @@ export default function FeedbackPage() {
           </section>
 
           {previousResult ? (
-            <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
+            <section className="quiet-panel order-4 p-5 sm:p-7">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <h2 className="text-xl font-semibold tracking-[-0.02em] text-slate-950">{t.feedback.comparisonTitle}</h2>
@@ -327,7 +327,7 @@ export default function FeedbackPage() {
             </section>
           ) : null}
 
-          <section className="rounded-3xl border border-slate-200 bg-white">
+          <section className="quiet-panel order-5">
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-6 [&::-webkit-details-marker]:hidden sm:p-8">
                 <span>
@@ -364,7 +364,7 @@ export default function FeedbackPage() {
             </details>
           </section>
 
-          <div className="flex flex-col gap-3 pt-2 sm:items-end">
+          <div className="order-6 flex flex-col gap-3 pt-2 sm:items-end">
             {errorMessage ? <p className="text-xs leading-5 text-amber-700">{errorMessage}</p> : null}
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button onClick={() => window.location.href = "/"} variant="ghost" size="lg" className="h-12 w-full rounded-xl px-6 text-slate-500 hover:text-slate-700 sm:w-auto">{t.feedback.endPractice}</Button>

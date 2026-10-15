@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, Star, TimerReset, WandSparkles } from "lucide-react";
+import { ArrowLeft, BookOpenText, BrainCircuit, Check, FileAudio, LoaderCircle, Mic, RotateCcw, ShieldCheck, Shuffle, Square, TimerReset, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAudioRecorder } from "@/hooks/use-audio-recorder";
 import { useSpeechTranscription } from "@/hooks/use-speech-transcription";
@@ -48,7 +48,7 @@ export default function PracticePage() {
   const referenceFrameworkCopy = referenceFramework ? getBasicFrameworkCopy(referenceFramework, trainingLanguage) : undefined;
   const difficultyCopy = getDifficultyCopy(session?.difficulty ?? "普通", trainingLanguage);
 
-  const referenceFrameworkPanel = session?.round === 0 && referenceFrameworkCopy ? <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+  const referenceFrameworkPanel = session?.round === 0 && referenceFrameworkCopy ? <div className="mx-auto max-w-2xl border-t border-border pt-4 text-left">
     <p className="text-xs font-semibold uppercase tracking-[.12em] text-primary">{t.practice.referenceFramework}</p>
     <p className="mt-1 text-lg font-semibold text-slate-950">{referenceFrameworkCopy.name}</p>
     <p className="mt-0.5 text-xs text-slate-400">{referenceFrameworkCopy.fullName}</p>
@@ -65,13 +65,13 @@ export default function PracticePage() {
         </li>
       ))}
     </ol>
-  </div> : session?.round === 0 && framework ? <div className="mx-auto max-w-xl rounded-3xl border border-slate-200 bg-white p-5 text-left sm:p-6">
+  </div> : session?.round === 0 && framework ? <div className="mx-auto max-w-xl border-t border-border pt-4 text-left">
     <p className="text-sm font-semibold text-slate-900">{framework.title}</p>
     <p className="mt-2 text-xs leading-5 text-slate-400">{t.practice.referenceFrameworkHint}</p>
     <div className="mt-4 flex flex-wrap items-center gap-2">
       {framework.steps.map((step, index) => (
         <span key={step} className="inline-flex items-center gap-2">
-          <span className="rounded-full bg-primary/8 px-3 py-1.5 text-sm font-medium text-primary">{step}</span>
+          <span className="rounded-md bg-[var(--ds-primary-subtle)] px-2 py-1 text-sm font-medium text-primary">{step}</span>
           {index < framework.steps.length - 1 ? <span aria-hidden className="text-sm text-slate-300">→</span> : null}
         </span>
       ))}
@@ -276,123 +276,113 @@ export default function PracticePage() {
   }
 
   const displayTime = useMemo(() => `${String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:${String(recordingSeconds % 60).padStart(2, "0")}`, [recordingSeconds]);
-  if (!session || stage === "loading") return <main className="grid min-h-screen place-items-center text-sm text-slate-500">{t.practice.loading}</main>;
+  const reviewNeedsNewRecording = !!recordingWarning && !audioBlob?.size && !transcript.trim();
+  const reviewNeedsTranscriptionRetry = !!transcriptionError && !!audioBlob?.size && !transcript.trim();
+  if (!session || stage === "loading") return <main className="ds-v1 grid min-h-screen place-items-center px-4 text-sm text-muted-foreground" aria-live="polite"><div className="text-center"><LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-primary" />{t.practice.loading}</div></main>;
 
   return (
-    <main className="min-h-screen px-5 py-5 sm:px-8 sm:py-7">
-      <div className="mx-auto flex min-h-[calc(100vh-2.5rem)] max-w-5xl flex-col">
-        <header className="flex items-center justify-between gap-4">
-          <Button variant="ghost" className="-ml-3 rounded-xl text-slate-400 hover:text-slate-700" onClick={() => window.location.href = "/"}><ArrowLeft />{t.practice.exit}</Button>
-          <div className="flex items-center gap-3"><span className="hidden text-sm font-medium text-slate-400 sm:block">{modeCopy.name}</span><span className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-500">{t.practice.round(session.round + 1, totalRounds)}</span></div>
+    <main className="ds-v1 min-h-screen px-4 pb-10 pt-4 sm:px-8 sm:pt-6">
+      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-3xl flex-col">
+        <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
+          <Button variant="ghost" className="-ml-3 text-muted-foreground hover:text-foreground" onClick={() => window.location.href = "/"}><ArrowLeft />{t.practice.exit}</Button>
+          <div className="flex min-w-0 items-center gap-2 text-right"><span className="truncate text-sm font-medium text-muted-foreground">{modeCopy.name}</span><span className="shrink-0 text-xs font-semibold text-foreground">{t.practice.round(session.round + 1, totalRounds)}</span></div>
         </header>
-        <div className="mt-5 h-1 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(8, progress)}%` }} /></div>
+        <div className="mt-3 h-1 overflow-hidden rounded-full bg-[var(--ds-primary-subtle)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.max(8, progress))}><div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(8, progress)}%` }} /></div>
 
-        <section className="flex flex-1 items-center justify-center py-10">
-          <div className="w-full max-w-[920px] text-center">
-            <div className="mb-6 inline-flex items-center gap-2.5 text-sm">
-              <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
-                {session.round === 0 ? <BrainCircuit className="size-4 text-slate-400" /> : <WandSparkles className="size-4 text-slate-400" />}{session.round > 0 && currentTurn?.source === "ai" ? session.mode === "speech" ? t.practice.audienceInteraction : t.practice.aiFollowUp : roundLabel}
+        <section className="flex flex-1 items-start justify-center py-5 sm:py-8">
+          <div className="w-full rounded-xl border border-border bg-card px-4 py-5 sm:px-8 sm:py-7">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                {session.round === 0 ? <BrainCircuit className="size-3.5" /> : <WandSparkles className="size-3.5" />}{session.round > 0 && currentTurn?.source === "ai" ? session.mode === "speech" ? t.practice.audienceInteraction : t.practice.aiFollowUp : roundLabel}
               </span>
-              {session.round === 0 && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/8 px-2.5 py-1 text-xs font-semibold text-primary">
+              {session.round === 0 && session.mode !== "concept" && <span className="inline-flex items-center gap-1 font-medium">
                 {t.practice.difficultyBadge(difficultyCopy.label)}
-                <span className="flex gap-0.5" aria-label={t.practice.starLabel(difficultyCopy.stars)}>
-                  {Array.from({ length: difficultyCopy.stars }, (_, index) => <Star key={index} className="size-3 fill-current" />)}
-                </span>
+                <span className="sr-only">{t.practice.starLabel(difficultyCopy.stars)}</span>
               </span>}
             </div>
-            {session.round === 0 && session.mode === "defense" && currentTurn?.context && <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-primary/10 bg-primary/5 px-5 py-3 text-sm leading-6 text-primary">{currentTurn.context}</div>}
-            {speechTask ? <div className="mx-auto mb-7 grid max-w-3xl gap-3 text-left sm:grid-cols-2">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:col-span-2">
-                <p className="text-xs font-semibold text-slate-400">{t.practice.speechBackground}</p>
-                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.scenario}</p>
+            {session.round === 0 && session.mode === "defense" && currentTurn?.context && <p className="mt-4 border-l-2 border-[var(--ds-border-strong)] pl-3 text-sm leading-6 text-muted-foreground">{currentTurn.context}</p>}
+            <h1 className="mt-4 break-words text-[clamp(1.65rem,4vw,2.25rem)] font-semibold leading-[1.35] tracking-[-0.025em] text-foreground">{speechTask?.title ?? currentQuestion}</h1>
+            {speechTask ? <div className={`mt-5 border-t border-border pt-4 text-left ${stage === "recording" ? "max-h-[34vh] overflow-y-auto overscroll-contain sm:max-h-none sm:overflow-visible" : ""}`}>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium text-muted-foreground sm:text-sm">
+                {speechTask.role ? <span>身份 · {speechTask.role}</span> : null}
+                <span>听众 · {speechTask.audience}</span>
+                <span>时长 · {speechTask.duration || (trainingLanguage === "en" ? "2–4 minutes" : "2—4 分钟")}</span>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                <p className="text-xs font-semibold text-slate-400">{t.practice.speechAudience}</p>
-                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.audience}</p>
+              <div className="mt-4">
+                <p className="text-xs font-semibold text-muted-foreground">{t.practice.speechBackground}</p>
+                <p className="mt-2 text-sm leading-7 text-foreground sm:text-base">{speechTask.scenario}</p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                <p className="text-xs font-semibold text-slate-400">{t.practice.speechDuration}</p>
-                <p className="mt-1.5 text-sm leading-6 text-slate-700">{speechTask.duration || (trainingLanguage === "en" ? "2–4 minutes" : "2—4 分钟")}</p>
+              <div className="mt-4 border-l-2 border-primary pl-3">
+                <p className="text-xs font-semibold text-primary">{t.practice.speechObjective}</p>
+                <p className="mt-1 text-sm font-medium leading-6 text-foreground">{speechTask.goal ?? speechTask.objective}</p>
               </div>
-              <div className="rounded-2xl border border-primary/10 bg-primary/5 p-4 sm:col-span-2">
-                <p className="text-xs font-semibold text-primary/60">{t.practice.speechObjective}</p>
-                <p className="mt-1.5 text-sm font-medium leading-6 text-primary">{speechTask.objective}</p>
-              </div>
+              {speechTask.mustAddress?.length ? <div className="mt-4">
+                <p className="text-xs font-semibold text-muted-foreground">你需要回应</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-foreground">{speechTask.mustAddress.map((point) => <li key={point}>{point}</li>)}</ul>
+              </div> : null}
             </div> : null}
-            <h1 className="mx-auto max-w-[900px] text-balance text-[clamp(2.25rem,4.2vw,3rem)] font-bold leading-[1.22] tracking-[-0.035em] text-slate-950">{currentQuestion}</h1>
 
 
-            {stage === "preparing" && <div className="mt-12 flex flex-col">
-              <div className="order-2 mt-6">
-              {session.round === 0 && modeConfig.preparationType === "research" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
-                <BookOpenText className="mx-auto size-9 text-primary" />
-                <p className="mt-4 font-semibold text-slate-950">{t.practice.conceptPrepTitle}</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.conceptPrepBody}</p>
-              </div> : session.round === 0 && modeConfig.preparationType === "untimed" ? <div className="mx-auto max-w-xl rounded-3xl border border-primary/10 bg-white p-6 sm:p-7">
-                <BookOpenText className="mx-auto size-9 text-primary" />
-                <p className="mt-4 font-semibold text-slate-950">{t.practice.speechPrepTitle}</p>
-                <p className="mt-2 text-sm leading-6 text-slate-500">{t.practice.speechPrepBody}</p>
-              </div> : <div className="mx-auto grid size-32 place-items-center rounded-full border-[5px] border-primary/10 bg-white">
-                <div><div className="text-[2rem] font-semibold tabular-nums tracking-[-0.035em] text-primary">00:{String(seconds).padStart(2, "0")}</div><div className="mt-1 text-xs font-medium text-slate-400">{t.practice.preparationTime}</div></div>
-              </div>}
+            {stage === "preparing" && <div className="mt-6 border-t border-border pt-6" aria-live="polite">
+              <p className="text-sm font-medium text-muted-foreground">{t.practice.preparationTime}</p>
+              {session.round === 0 && modeConfig.preparationType === "research" ? <div className="mt-3 max-w-xl">
+                <p className="flex items-center gap-2 font-semibold text-foreground"><BookOpenText className="size-5 text-primary" />{t.practice.conceptPrepTitle}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{t.practice.conceptPrepBody}</p>
+              </div> : session.round === 0 && modeConfig.preparationType === "untimed" ? <div className="mt-3 max-w-xl">
+                <p className="flex items-center gap-2 font-semibold text-foreground"><BookOpenText className="size-5 text-primary" />{t.practice.speechPrepTitle}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{t.practice.speechPrepBody}</p>
+              </div> : <p className="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-foreground">00:{String(seconds).padStart(2, "0")}</p>}
+              {session.round > 0 && <p className="mt-3 text-sm leading-6 text-muted-foreground">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : session.mode === "speech" ? t.practice.speechFollowUpHint : t.practice.genericFollowUpHint}</p>}
+              <div className="mt-5 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+                <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="w-full text-muted-foreground sm:w-auto"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : session.mode === "speech" ? t.practice.changeSpeech : t.practice.changeQuestion}</Button>}
               </div>
-              <div className="order-1">{referenceFrameworkPanel}</div>
-              {session.round > 0 && <p className="order-3 mt-7 text-sm text-slate-400">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : session.mode === "speech" ? t.practice.speechFollowUpHint : t.practice.genericFollowUpHint}</p>}
-              <div className="order-4 mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Button onClick={beginRecording} disabled={microphoneState === "requesting"} size="lg" className="h-12 rounded-xl bg-primary px-7 text-base font-semibold text-primary-foreground shadow-[var(--shadow-primary-button)] hover:bg-primary/90"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion} variant="ghost" size="lg" className="h-12 rounded-xl px-5 text-slate-400 hover:bg-transparent hover:text-slate-700"><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : session.mode === "speech" ? t.practice.changeSpeech : t.practice.changeQuestion}</Button>}
+              {errorMessage && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{errorMessage}</p>}
+              {referenceFrameworkPanel ? <details className="mt-6 text-left"><summary className="w-fit cursor-pointer text-sm font-medium text-muted-foreground hover:text-primary">查看表达参考框架</summary><div className="mt-3">{referenceFrameworkPanel}</div></details> : null}
+            </div>}
+
+            {stage === "recording" && <div className="mt-6 border-t border-border pt-6" aria-live="polite">
+              <p className="inline-flex items-center gap-2 text-sm font-semibold text-red-700"><span className="size-2 rounded-full bg-red-600" />{t.practice.recording}</p>
+              <p className="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-foreground">{displayTime}</p>
+              <Button onClick={stopRecording} disabled={isStoppingRecording} size="lg" className="mt-5 w-full bg-foreground px-6 text-white hover:bg-foreground/90 sm:w-auto"><Square className="fill-current" />{t.practice.endAnswer}</Button>
+              {referenceFrameworkPanel ? <details className="mt-6 text-left"><summary className="w-fit cursor-pointer text-sm font-medium text-muted-foreground hover:text-primary">查看表达参考框架</summary><div className="mt-3">{referenceFrameworkPanel}</div></details> : null}
+            </div>}
+
+            {stage === "transcribing" && <div className="mt-6 border-t border-border pt-6" aria-live="polite">
+              <p className="flex items-center gap-2 text-base font-semibold text-foreground"><LoaderCircle className="size-5 animate-spin text-primary" />{trainingLanguage === "en" ? "Recognizing your answer…" : "正在识别你的回答…"}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{transcriptionStatus || t.practice.transcribingFallback}</p>
+            </div>}
+
+            {stage === "recorded" && <div className="mt-6 border-t border-border pt-6">
+              <p className="flex items-center gap-2 text-base font-semibold text-foreground"><ShieldCheck className="size-5 text-[var(--ds-success)]" />{audioUrl ? t.practice.recordedWithAudio : t.practice.recordedWithoutAudio} · {displayTime}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{audioUrl ? trainingLanguage === "en" ? "Check the transcript and listen back if needed." : "先检查回答文字，需要时可回听录音。" : t.practice.recordedHintWithoutAudio}</p>
+              <div className="mt-5 max-w-2xl text-left">
+                <label htmlFor="transcript" className="block text-sm font-semibold text-foreground">{t.practice.transcriptLabel}</label>
+                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? t.practice.transcriptPlaceholder : t.practice.transcriptManualPlaceholder} className="mt-2 min-h-32 w-full resize-y rounded-lg border border-input bg-[var(--ds-surface-subtle)] px-4 py-3 text-base leading-7 text-foreground outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/15" />
+                {transcriptionError && <p role="alert" className="mt-3 text-sm leading-6 text-[var(--ds-warning)]">{transcriptionError}</p>}
+                {audioUrl && <div className="mt-5"><p className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><FileAudio className="size-4" />{t.practice.audioReview}</p><audio className="mt-2 w-full max-w-full" controls preload="metadata" src={audioUrl}>{t.practice.audioUnsupported}</audio></div>}
+                {!audioUrl && recordingWarning && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{recordingWarning}</p>}
+                <p className="mt-4 text-xs leading-5 text-muted-foreground">{t.practice.recordingNotice}</p>
               </div>
-              {errorMessage && <div className="order-5 mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-6 text-amber-900">{errorMessage}</div>}
-            </div>}
-
-            {stage === "recording" && <div className="mt-12">
-              {referenceFrameworkPanel ? <div className="mb-8">{referenceFrameworkPanel}</div> : null}
-              <div className="relative mx-auto grid size-36 place-items-center rounded-full bg-primary text-primary-foreground shadow-[var(--shadow-primary-button)]"><span className="absolute inset-0 animate-ping rounded-full bg-primary/20" /><Mic className="relative size-10" /></div>
-              <div className="mt-7 text-3xl font-semibold tabular-nums tracking-[-0.04em] text-slate-950">{displayTime}</div>
-              <p className="mt-2 text-sm text-slate-500">{t.practice.recording}</p>
-              <Button onClick={stopRecording} disabled={isStoppingRecording} size="lg" className="mt-6 h-12 rounded-xl bg-slate-950 px-7 text-white hover:bg-slate-800"><Square className="fill-current" />{t.practice.endAnswer}</Button>
-            </div>}
-
-            {stage === "transcribing" && <div className="mt-12">
-              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]"><LoaderCircle className="size-10 animate-spin text-primary" /></div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{t.practice.transcribing}</p>
-              <p className="mt-2 text-sm text-slate-500">{transcriptionStatus || t.practice.transcribingFallback}</p>
-            </div>}
-
-            {stage === "recorded" && <div className="mt-12">
-              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-emerald-50 shadow-[0_22px_60px_rgba(16,185,129,.14)]"><ShieldCheck className="size-10 text-emerald-600" /></div>
-              <p className="mt-6 text-lg font-semibold text-slate-950">{audioUrl ? t.practice.recordedWithAudio : t.practice.recordedWithoutAudio} · {displayTime}</p>
-              <p className="mt-2 text-sm text-slate-500">{audioUrl ? t.practice.recordedHintWithAudio : t.practice.recordedHintWithoutAudio}</p>
-              <div className="mx-auto mt-6 max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 text-left shadow-[0_18px_55px_rgba(31,42,84,.08)] sm:p-6">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><FileAudio className="size-4 text-primary" />{t.practice.audioReview}</div>
-                {audioUrl && <audio className="mt-4 w-full" controls preload="metadata" src={audioUrl}>{t.practice.audioUnsupported}</audio>}
-                {!audioUrl && recordingWarning && <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{recordingWarning}</p>}
-                <label htmlFor="transcript" className="mt-6 block text-sm font-semibold text-slate-900">{t.practice.transcriptLabel}</label>
-                <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? t.practice.transcriptPlaceholder : t.practice.transcriptManualPlaceholder} className="mt-3 min-h-32 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base leading-7 text-slate-800 outline-none transition focus:border-primary/50 focus:bg-white focus:ring-4 focus:ring-primary/10" />
-                {transcriptionError && <p className="mt-3 text-sm leading-6 text-amber-700">{transcriptionError}</p>}
-                <p className="mt-3 text-xs leading-5 text-slate-400">{t.practice.recordingNotice}</p>
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                {!reviewNeedsNewRecording && !reviewNeedsTranscriptionRetry ? <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><Check />{t.practice.confirmContinue}</Button> : null}
+                <Button onClick={recordAgain} variant={reviewNeedsNewRecording ? "default" : "outline"} size="lg" className={`${reviewNeedsNewRecording ? "ds-primary-button" : "ds-secondary-button"} w-full px-6 sm:w-auto`}><RotateCcw />{t.practice.recordAgain}</Button>
+                {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant={reviewNeedsTranscriptionRetry ? "default" : "ghost"} size="lg" className={`${reviewNeedsTranscriptionRetry ? "ds-primary-button" : "text-muted-foreground"} w-full sm:w-auto`}><WandSparkles />{t.practice.retryRecognition}</Button> : null}
               </div>
-              <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-                <Button onClick={recordAgain} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><RotateCcw />{t.practice.recordAgain}</Button>
-                {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6"><WandSparkles />{t.practice.retryRecognition}</Button> : null}
-                <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90"><Check />{t.practice.confirmContinue}</Button>
-              </div>
-              <p className="mt-4 text-xs text-slate-400">{transcript.trim() ? session.round < session.followUpCount ? t.practice.confirmHint : t.practice.saveAnswerHint : t.practice.recordOrEditHint}</p>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">{transcript.trim() ? session.round < session.followUpCount ? t.practice.confirmHint : t.practice.saveAnswerHint : t.practice.recordOrEditHint}</p>
             </div>}
 
-            {stage === "thinking" && <div className="mt-12">
-              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-white shadow-[0_22px_60px_rgba(31,42,84,.14)]">{session.round >= session.followUpCount ? <Check className="size-10 text-primary" /> : <TimerReset className="size-10 animate-pulse text-primary" />}</div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{session.round >= session.followUpCount ? t.practice.feedbackNow : session.mode === "defense" ? t.practice.interviewNext : session.mode === "speech" ? t.practice.speechNext : t.practice.generatingFollowUp}</p>
-              <p className="mt-2 text-sm text-slate-500">{session.round < session.followUpCount ? t.practice.readingConversation : t.practice.pleaseWait}</p>
+            {stage === "thinking" && <div className="mt-6 border-t border-border pt-6" aria-live="polite">
+              <p className="flex items-center gap-2 text-base font-semibold text-foreground">{session.round >= session.followUpCount ? <Check className="size-5 text-primary" /> : <TimerReset className="size-5 animate-pulse text-primary" />}{session.round >= session.followUpCount ? t.practice.feedbackNow : session.mode === "defense" ? t.practice.interviewNext : session.mode === "speech" ? t.practice.speechNext : t.practice.generatingFollowUp}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{session.round < session.followUpCount ? t.practice.readingConversation : t.practice.pleaseWait}</p>
             </div>}
 
-            {stage === "ai-error" && <div className="mt-12">
-              <div className="mx-auto grid size-24 place-items-center rounded-[2rem] bg-amber-50 shadow-[0_22px_60px_rgba(245,158,11,.14)]"><TimerReset className="size-10 text-amber-600" /></div>
-              <p className="mt-6 text-base font-semibold text-slate-950">{t.practice.aiErrorTitle}</p>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">{aiError}</p>
-              <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="h-12 rounded-xl bg-primary px-7 text-primary-foreground hover:bg-primary/90">{t.practice.regenerate}</Button>
-                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="h-12 rounded-xl border-slate-200 px-6">{t.practice.useFallback}</Button>
+            {stage === "ai-error" && <div className="mt-6 border-t border-border pt-6">
+              <p className="flex items-center gap-2 text-base font-semibold text-foreground"><TimerReset className="size-5 text-[var(--ds-warning)]" />{t.practice.aiErrorTitle}</p>
+              <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">{aiError}</p>
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="ds-primary-button w-full px-6 sm:w-auto">{t.practice.regenerate}</Button>
+                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="ds-secondary-button w-full px-6 sm:w-auto">{t.practice.useFallback}</Button>
               </div>
             </div>}
           </div>

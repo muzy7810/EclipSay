@@ -2,9 +2,13 @@ import type { ImpromptuQuestionTypeId } from "./frameworks/types";
 
 export interface ImpromptuTask {
   topic: string;
+  title?: string;
+  role?: string;
   scenario: string;
   audience: string;
+  goal?: string;
   objective: string;
+  mustAddress?: string[];
   duration?: string;
   speechDurationSeconds?: number;
   preparationDurationSeconds?: number;

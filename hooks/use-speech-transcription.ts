@@ -12,6 +12,7 @@ type TranscriptionResponse = {
   requestId?: string;
   audioDurationMs?: number;
   timing?: DeliveryObservation["timing"];
+  soePocEnabled?: boolean;
 };
 
 export type TranscriptionResult = {
@@ -157,6 +158,18 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
         setStatusMessage("");
         setIsTranscribing(false);
         activeControllerRef.current = null;
+        if (result.soePocEnabled && trainingLanguage === "en" && wav.size <= 44 + 16_000 * 2 * 60) {
+          const soeForm = new FormData();
+          soeForm.append("audio", wav, "answer.wav");
+          void fetch("/api/soe-poc", { method: "POST", body: soeForm })
+            .then(async (soeResponse) => {
+              const raw = await soeResponse.json() as { error?: string };
+              if (!soeResponse.ok) throw new Error(raw.error || `SOE-N HTTP ${soeResponse.status}`);
+              sessionStorage.setItem("eclipsay:soe-poc:last", JSON.stringify(raw));
+              if (process.env.NODE_ENV !== "production") console.info("soe_poc_raw_json", JSON.stringify(raw));
+            })
+            .catch((soeError) => console.warn("soe_poc_failed", soeError));
+        }
         return true;
       } catch (error) {
         const isTimeout = error instanceof DOMException && error.name === "AbortError";

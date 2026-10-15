@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createQuestionSelection } from "./questions";
 
 export const IELTS_SESSION_STORAGE_KEY = "speakup-session";
 
@@ -30,6 +31,16 @@ const ieltsTurnSchema = z.object({
   questionIndex: z.number().int().nonnegative(),
   cueCardId: z.string().optional(),
   deliveryObservation: deliveryObservationSchema.optional(),
+  soe: z.object({
+    durationSeconds: z.number().positive(),
+    segments: z.array(z.object({
+      durationSeconds: z.number().positive(),
+      pronAccuracy: z.number().nullable(),
+      pronFluency: z.number().nullable(),
+      suggestedScore: z.number().nullable(),
+      words: z.array(z.object({ word: z.string(), pronAccuracy: z.number().nullable(), pronFluency: z.number().nullable() })),
+    })).min(1),
+  }).optional(),
 });
 
 const ieltsSessionSchema = z.object({
@@ -60,7 +71,8 @@ export type IeltsTurn = z.infer<typeof ieltsTurnSchema>;
 export type IeltsPracticeSession = z.infer<typeof ieltsSessionSchema>;
 
 export function createIeltsSession(scope: IeltsTrainingScope): IeltsPracticeSession {
-  const currentPart = scope === "part2" ? 2 : scope === "part3" ? 3 : 1;
+  const selection = createQuestionSelection(scope);
+  const currentPart = selection.turns[0].part;
   return {
     schemaVersion: 1,
     id: crypto.randomUUID(),
@@ -69,11 +81,11 @@ export function createIeltsSession(scope: IeltsTrainingScope): IeltsPracticeSess
     trainingLanguage: "en",
     language: "en",
     scope,
-    phase: "setup",
+    phase: currentPart === 2 ? "part2_preparation" : currentPart === 3 ? "part3_question" : "part1_question",
     currentPart,
     currentQuestionIndex: 0,
-    turns: [],
-    questionSet: { part1TopicIds: [], part3QuestionIds: [] },
+    turns: selection.turns,
+    questionSet: selection.questionSet,
     startedAt: new Date().toISOString(),
   };
 }
