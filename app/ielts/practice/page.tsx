@@ -236,49 +236,51 @@ export default function IeltsPracticePage() {
     setStage("preparing");
   }
 
-  if (!session || !current) return <main className="grid min-h-screen place-items-center text-sm text-slate-500">正在载入雅思口语练习…</main>;
+  if (!session || !current) return <main className="ds-v1 grid min-h-screen place-items-center px-4 text-sm text-muted-foreground" aria-live="polite"><div className="text-center"><LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-primary" />正在载入雅思口语练习…</div></main>;
 
-  return <main className="min-h-screen px-4 pb-12 pt-5 sm:px-8 sm:pt-8">
+  return <main className="ds-v1 min-h-screen px-4 pb-10 pt-4 sm:px-8 sm:pt-6">
     <div className="mx-auto max-w-3xl">
-      <header className="flex items-center justify-between gap-3 border-b border-border pb-4">
-        <Link href="/ielts/setup" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950"><ArrowLeft className="size-4" />返回设置</Link>
-        <span className="text-sm font-medium text-slate-500">第 {session.currentQuestionIndex + 1} / {session.turns.length} 题</span>
+      <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <Link href="/ielts/setup" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />返回设置</Link>
+        <span className="text-xs font-medium text-muted-foreground">Part {current.part} · 第 {session.currentQuestionIndex + 1} / {session.turns.length} 题</span>
       </header>
-      <section className="quiet-panel mt-7 p-5 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold tracking-wide text-primary">IELTS Speaking · Part {current.part}</span>
-          <span className="text-xs text-slate-500">{current.part === 2 ? "个人陈述" : current.part === 3 ? "深入讨论" : "日常问答"}</span>
+      <div className="mt-3 h-1 overflow-hidden rounded-full bg-[var(--ds-primary-subtle)]" role="progressbar" aria-label="已完成题目" aria-valuemin={0} aria-valuemax={session.turns.length} aria-valuenow={session.currentQuestionIndex}><div className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${session.currentQuestionIndex / session.turns.length * 100}%` }} /></div>
+      <section className="mt-5 rounded-xl border border-border bg-card px-4 py-5 sm:mt-8 sm:px-8 sm:py-7" aria-labelledby="ielts-question">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground">
+          <span>IELTS Speaking</span>
+          <span>{current.part === 2 ? "个人陈述" : current.part === 3 ? "深入讨论" : "日常问答"}</span>
         </div>
-        <h1 className="mt-6 text-[clamp(1.65rem,3.5vw,2.25rem)] font-bold leading-snug tracking-tight text-foreground">{current.question}</h1>
-        {cue ? <ul className="mt-5 space-y-2 border-l-2 border-primary/25 pl-4 text-sm leading-6 text-slate-600">{cue.prompts.map((prompt) => <li key={prompt}>• {prompt}</li>)}</ul> : null}
-        <div className="stage-panel">
-          {stage === "preparing" ? <div className="text-center">
-            <p className="text-sm text-slate-500">准备时间</p><p className="mt-2 text-4xl font-semibold tabular-nums text-slate-950">{timeLabel(prepSeconds)}</p>
-            <p className="mt-3 text-sm text-slate-500">准备结束后自动录音。{current.part === 2 ? "本题最多录制 2 分钟。" : current.part === 1 ? "本题最多录制 30 秒。" : "本题最多录制 1 分钟。"}</p>
-            <Button onClick={() => void beginRecording()} disabled={isStarting} className="primary-action mt-6 w-full px-7 sm:w-auto"><Mic className="size-4" />{isStarting ? "正在开启麦克风…" : prepSeconds <= 0 ? "开始录音" : "提前开始录音"}</Button>
+        <h1 id="ielts-question" className="mt-4 break-words text-[clamp(1.65rem,4vw,2.25rem)] font-semibold leading-[1.35] tracking-[-0.025em] text-foreground">{current.question}</h1>
+        {cue ? <ul className={`mt-4 list-disc space-y-2 border-l-2 border-[var(--ds-border-strong)] pl-6 text-sm leading-6 text-muted-foreground ${stage === "recording" ? "max-h-[30svh] overflow-y-auto overscroll-contain sm:max-h-none sm:overflow-visible" : ""}`} aria-label="回答提示">{cue.prompts.map((prompt) => <li key={prompt}>{prompt}</li>)}</ul> : null}
+        <div className="mt-6 border-t border-border pt-6">
+          {stage === "preparing" ? <div>
+            <p className="text-sm font-medium text-muted-foreground">准备时间</p><p className="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-foreground">{timeLabel(prepSeconds)}</p>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">准备结束后自动录音。{current.part === 2 ? "本题最多录制 2 分钟。" : current.part === 1 ? "本题最多录制 30 秒。" : "本题最多录制 1 分钟。"}</p>
+            <Button onClick={() => void beginRecording()} disabled={isStarting} size="lg" className="ds-primary-button mt-5 w-full px-6 sm:w-auto"><Mic className="size-4" />{isStarting ? "正在开启麦克风…" : prepSeconds <= 0 ? "开始录音" : "提前开始录音"}</Button>
           </div> : null}
-          {stage === "recording" ? <div className="text-center" aria-live="polite">
-            <div className="mx-auto grid size-16 place-items-center rounded-full bg-red-50 text-red-600"><Mic className="size-7" /></div>
-            <p className="mt-4 text-sm font-medium text-red-600">正在录音 <span className="tabular-nums">{timeLabel(Math.max(0, maxRecordingSeconds - recordingSeconds))}</span></p>
-            <p className="mt-2 text-sm text-slate-500">回答剩余时间 · 最长 {timeLabel(maxRecordingSeconds)}</p>
-            <Button onClick={() => void finishRecording()} className="primary-action mt-6 w-full bg-foreground px-7 text-white hover:bg-foreground/90 sm:w-auto"><Square className="size-4" />结束录音</Button>
+          {stage === "recording" ? <div>
+            <p className="inline-flex items-center gap-2 text-sm font-semibold text-red-700" role="status"><span className="size-2 rounded-full bg-red-600" />正在录音</p>
+            <p className="mt-3 text-sm text-muted-foreground">回答剩余时间</p>
+            <p className="mt-1 text-4xl font-semibold tabular-nums tracking-tight text-foreground" role="timer" aria-label="回答剩余时间">{timeLabel(Math.max(0, maxRecordingSeconds - recordingSeconds))}</p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">最长 {timeLabel(maxRecordingSeconds)}，时间到后自动结束。</p>
+            <Button onClick={() => void finishRecording()} size="lg" className="mt-5 w-full bg-foreground px-6 text-white hover:bg-foreground/90 sm:w-auto"><Square className="size-4" />结束录音</Button>
           </div> : null}
-          {stage === "processing" ? <div className="py-8 text-center" aria-live="polite"><LoaderCircle className="mx-auto size-9 animate-spin text-primary" /><p className="mt-4 text-sm font-medium text-slate-700">正在分析你的回答…</p><p className="mt-2 text-xs text-slate-500">请保持页面打开，较长录音可能需要一点时间。</p></div> : null}
+          {stage === "processing" ? <div aria-live="polite" aria-busy="true"><p className="flex items-center gap-2 text-base font-semibold text-foreground"><LoaderCircle className="size-5 animate-spin text-primary" />正在分析你的回答…</p><p className="mt-2 text-sm leading-6 text-muted-foreground">请保持页面打开，较长录音可能需要一点时间。</p></div> : null}
           {stage === "review" ? <div>
-            <p className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Check className="size-4 text-emerald-600" />录音完成 · {timeLabel(Math.round(recordingDurationMs / 1000))}</p>
-            {audioUrl ? <audio controls src={audioUrl} className="mt-4 w-full" aria-label="试听本题录音" /> : null}
-            <label htmlFor="ielts-transcript" className="mt-6 block text-sm font-semibold text-slate-900">回答文字</label>
-            <textarea id="ielts-transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} rows={6} className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-900 outline-none focus:border-primary" placeholder="回答文字有误时，可在这里修改。" />
-            {asr?.transcript ? <p className="mt-2 text-xs text-emerald-700">回答已分析，可以确认答案。</p> : null}
-            {error ? <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
+            <p className="flex items-center gap-2 text-base font-semibold text-foreground">{asr?.transcript ? <Check className="size-5 text-[var(--ds-success)]" /> : null}{asr?.transcript ? "请确认回答" : "请检查录音"}<span className="ml-auto shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{timeLabel(Math.round(recordingDurationMs / 1000))}</span></p>
+            <label htmlFor="ielts-transcript" className="mt-5 block text-sm font-semibold text-foreground">回答文字</label>
+            <textarea id="ielts-transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} rows={6} className="mt-2 w-full min-w-0 resize-y rounded-lg border border-input bg-[var(--ds-surface-subtle)] px-4 py-3 text-base leading-7 text-foreground outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/15" placeholder="回答文字有误时，可在这里修改。" />
+            {asr?.transcript ? <p className="mt-2 text-xs leading-5 text-[var(--ds-success)]">回答已分析，可以确认答案。</p> : null}
+            {audioUrl ? <div className="mt-5"><p className="text-sm font-medium text-muted-foreground">回听录音</p><audio controls src={audioUrl} className="mt-2 w-full max-w-full" aria-label="试听本题录音" /></div> : null}
+            {error ? <p role="alert" className="mt-3 rounded-lg bg-[var(--ds-error-subtle)] p-3 text-sm leading-6 text-[var(--ds-error)]">{error}</p> : null}
             <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <Button variant="outline" onClick={() => { reset(); audioRef.current = null; setRecordingSeconds(0); setRecordingDurationMs(0); setPrepSeconds(preparationSeconds(current.part)); automaticStartAttemptedRef.current = false; setTranscript(""); setAsr(null); setSoe(null); setError(""); setStage("preparing"); }} className="min-h-11 rounded-xl"><RotateCcw className="size-4" />重新作答</Button>
-              {!asr?.transcript && audioRef.current ? <Button variant="outline" onClick={() => void processRecording(audioRef.current!, recordingDurationMs)} className="min-h-11 rounded-xl">重新分析</Button> : null}
-              <Button onClick={confirmAnswer} disabled={!transcript.trim() || !asr?.transcript} className="primary-action">{session.currentQuestionIndex + 1 === session.turns.length ? "完成并查看评分" : "确认并继续"}<ArrowRight className="size-4" /></Button>
+              <Button variant="outline" onClick={() => { reset(); audioRef.current = null; setRecordingSeconds(0); setRecordingDurationMs(0); setPrepSeconds(preparationSeconds(current.part)); automaticStartAttemptedRef.current = false; setTranscript(""); setAsr(null); setSoe(null); setError(""); setStage("preparing"); }} size="lg" className={`${!asr?.transcript && !audioRef.current ? "ds-primary-button order-first" : "ds-secondary-button"} w-full sm:w-auto`}><RotateCcw className="size-4" />重新作答</Button>
+              {!asr?.transcript && audioRef.current ? <Button variant="outline" onClick={() => void processRecording(audioRef.current!, recordingDurationMs)} size="lg" className="ds-primary-button order-first w-full sm:w-auto">重新分析</Button> : null}
+              <Button onClick={confirmAnswer} disabled={!transcript.trim() || !asr?.transcript} size="lg" className={`${asr?.transcript ? "ds-primary-button order-first" : "ds-secondary-button"} w-full sm:w-auto`}>{session.currentQuestionIndex + 1 === session.turns.length ? "完成并查看评分" : "确认并继续"}<ArrowRight className="size-4" /></Button>
             </div>
           </div> : null}
         </div>
-        {recorderError && stage === "preparing" ? <p role="alert" className="mt-4 text-sm text-red-700">{recorderError}</p> : null}
+        {recorderError && stage === "preparing" ? <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-error-subtle)] p-3 text-sm leading-6 text-[var(--ds-error)]">{recorderError}</p> : null}
       </section>
     </div>
   </main>;
