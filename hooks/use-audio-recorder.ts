@@ -29,6 +29,9 @@ export function useAudioRecorder(language: Language = "zh") {
   const audioUrlRef = useRef("");
   const recordingStartedAtRef = useRef(0);
   const requestSequenceRef = useRef(0);
+  const startPendingRef = useRef(false);
+  const stopPromiseRef = useRef<Promise<RecordedAudio | null> | null>(null);
+  const cancelStopRef = useRef<(() => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const text = useMemo(() => getUi(language).practice, [language]);
 
@@ -45,17 +48,26 @@ export function useAudioRecorder(language: Language = "zh") {
 
   const reset = useCallback(() => {
     requestSequenceRef.current += 1;
-    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    startPendingRef.current = false;
+    cancelStopRef.current?.();
+    stopPromiseRef.current = null;
+    if (recorderRef.current) {
+      recorderRef.current.onstop = null;
+      recorderRef.current.onerror = null;
+      if (recorderRef.current.state === "recording") recorderRef.current.stop();
+    }
     releaseMicrophone();
     recorderRef.current = null;
     chunksRef.current = [];
     clearAudioUrl();
     setAudioBlob(null);
     setRecorderState("idle");
+    setMicrophoneState("idle");
     setErrorMessage("");
-  }, [clearAudioUrl, releaseMicrophone, text]);
+  }, [clearAudioUrl, releaseMicrophone]);
 
   const start = useCallback(async () => {
+    if (startPendingRef.current || recorderRef.current?.state === "recording" || stopPromiseRef.current) return false;
     const requestId = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestId;
     setErrorMessage("");
@@ -70,6 +82,7 @@ export function useAudioRecorder(language: Language = "zh") {
     }
 
     setMicrophoneState("requesting");
+    startPendingRef.current = true;
     const requestStartedAt = Date.now();
     debugRecorder("microphone request started", { startedAt: new Date(requestStartedAt).toISOString() });
     try {
@@ -104,6 +117,17 @@ export function useAudioRecorder(language: Language = "zh") {
         setRecorderState("idle");
         releaseMicrophone();
       };
+      stream.getAudioTracks().forEach((track) => track.addEventListener("ended", () => {
+        if (recorderRef.current !== recorder || recorder.state !== "recording") return;
+        recorderRef.current = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        recorder.stop();
+        releaseMicrophone();
+        setMicrophoneState("error");
+        setErrorMessage(text.recorderError);
+        setRecorderState("idle");
+      }, { once: true }));
       recorder.start(250);
       setMicrophoneState("granted");
       setRecorderState("recording");
@@ -128,10 +152,12 @@ export function useAudioRecorder(language: Language = "zh") {
       }
       setRecorderState("idle");
       return false;
+    } finally {
+      if (requestSequenceRef.current === requestId) startPendingRef.current = false;
     }
   }, [clearAudioUrl, releaseMicrophone, text]);
 
-  const stop = useCallback(() => new Promise<RecordedAudio | null>((resolve) => {
+  const stopOnce = useCallback(() => new Promise<RecordedAudio | null>((resolve) => {
     const recorder = recorderRef.current;
     if (!recorder || recorder.state === "inactive") {
       releaseMicrophone();
@@ -148,18 +174,21 @@ export function useAudioRecorder(language: Language = "zh") {
     });
 
     let settled = false;
+    const chunks = chunksRef.current;
     const finish = (blob: Blob | null) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(stopTimeout);
-      releaseMicrophone();
+      cancelStopRef.current = null;
+      if (recorderRef.current === recorder) releaseMicrophone();
       resolve(blob ? { blob, durationMs } : null);
     };
     const stopTimeout = window.setTimeout(() => {
+      if (settled || recorderRef.current !== recorder) { finish(null); return; }
       setMicrophoneState("error");
       setErrorMessage(text.stopError);
       setRecorderState("idle");
-      const partialBlob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      const partialBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
       debugRecorder("stop timed out", {
         durationMs,
         stopWaitMs: Date.now() - stopRequestedAt,
@@ -177,9 +206,11 @@ export function useAudioRecorder(language: Language = "zh") {
       }
       finish(null);
     }, 10000);
+    cancelStopRef.current = () => finish(null);
 
     recorder.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+      if (settled || recorderRef.current !== recorder) { finish(null); return; }
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
       debugRecorder("recording finalized", {
         durationMs,
         stopWaitMs: Date.now() - stopRequestedAt,
@@ -214,9 +245,27 @@ export function useAudioRecorder(language: Language = "zh") {
     }
   }), [audioBlob, releaseMicrophone, text]);
 
+  const stop = useCallback(() => {
+    if (stopPromiseRef.current) return stopPromiseRef.current;
+    const pending = stopOnce();
+    stopPromiseRef.current = pending;
+    void pending.finally(() => {
+      if (stopPromiseRef.current === pending) stopPromiseRef.current = null;
+    });
+    return pending;
+  }, [stopOnce]);
+
   useEffect(() => () => {
     requestSequenceRef.current += 1;
-    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    startPendingRef.current = false;
+    cancelStopRef.current?.();
+    stopPromiseRef.current = null;
+    if (recorderRef.current) {
+      recorderRef.current.onstop = null;
+      recorderRef.current.onerror = null;
+      if (recorderRef.current.state === "recording") recorderRef.current.stop();
+    }
+    recorderRef.current = null;
     releaseMicrophone();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
   }, [releaseMicrophone]);

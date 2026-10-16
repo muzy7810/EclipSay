@@ -50,12 +50,12 @@ function effectiveUnitCount(text: string, language: Language) {
 function findFillerCandidates(text: string): FillerCandidate[] {
   return FILLER_EXPRESSIONS.flatMap((expression) => {
     const contexts: string[] = [];
-    let from = 0;
-    while (from < text.length) {
-      const index = text.indexOf(expression, from);
-      if (index < 0) break;
+    const pattern = /^[a-z]+$/.test(expression)
+      ? new RegExp(`(?<![A-Za-z])${expression}(?![A-Za-z])`, "gi")
+      : new RegExp(expression, "g");
+    for (const match of text.matchAll(pattern)) {
+      const index = match.index;
       contexts.push(text.slice(Math.max(0, index - 14), Math.min(text.length, index + expression.length + 14)));
-      from = index + expression.length;
     }
     return contexts.length ? [{ expression, count: contexts.length, contexts: contexts.slice(0, 4) }] : [];
   });
@@ -64,9 +64,13 @@ function findFillerCandidates(text: string): FillerCandidate[] {
 function findRepetitionCandidates(text: string): RepetitionCandidate[] {
   const normalized = text.replace(/[，。！？、,.!?;；：:\s]+/g, " ").trim();
   if (!normalized) return [];
-  const matches = [...normalized.matchAll(/([\u3400-\u9fff]{1,6}|[A-Za-z]+)(?:\s+|[，,、…]+)\1/g)];
+  // English matches must span whole words: "this is" is not "is is".
+  const matches = [...normalized.matchAll(/(?<![A-Za-z])([A-Za-z]+)\s+(?=\1(?![A-Za-z]))|([\u3400-\u9fff]{1,6})\s+(?=\2)/gi)];
   const counts = new Map<string, number>();
-  for (const match of matches) counts.set(match[1], (counts.get(match[1]) ?? 0) + 1);
+  for (const match of matches) {
+    const word = (match[1] ?? match[2]).toLowerCase();
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
   return [...counts].map(([value, count]) => ({ text: value, count }));
 }
 

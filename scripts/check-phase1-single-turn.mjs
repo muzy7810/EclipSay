@@ -32,7 +32,7 @@ try {
   const normalized = loadSession();
   if (!normalized || normalized.followUpCount !== 0) throw new Error("legacy basic session followUpCount was not normalized");
   if (normalized.trainingLanguage !== "en" || normalized.language !== "en") throw new Error("legacy language was not migrated to trainingLanguage");
-  values.set("speakup-session", JSON.stringify({ id: "defense", mode: "defense", modeName: "Mock Interview", language: "en", difficulty: "普通", stage: "preparing", round: 2, followUpCount: 5, turns: [{ question: "Q1", answer: "A1" }], startedAt: new Date().toISOString() }));
+  values.set("speakup-session", JSON.stringify({ id: "defense", mode: "defense", modeName: "Mock Interview", language: "en", difficulty: "普通", stage: "preparing", round: 2, followUpCount: 5, turns: [{ question: "Q1", answer: "A1" }, { question: "Q2", answer: "A2" }, { question: "Q3" }], startedAt: new Date().toISOString() }));
   const interview = loadSession();
   if (!interview || interview.followUpCount !== 5) throw new Error("defense session changed");
   console.log(JSON.stringify({ impromptu: impromptu.followUpCount, concept: concept.followUpCount, defense: defense.followUpCount, speech: speech.followUpCount, legacyBasicReset: true, defensePreserved: true }));

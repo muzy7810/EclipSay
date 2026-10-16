@@ -16,10 +16,10 @@ try {
   const difficulties = ["简单", "普通", "困难"];
   for (const difficulty of difficulties) {
     for (const type of CONCEPT_QUESTION_TYPE_IDS) {
-      const count = CONCEPT_BANK_ZH.filter((item) => item.difficulty === difficulty && item.questionTypeId === type).length;
+      const count = CONCEPT_BANK_ZH.filter((item) => item.questionTypeId === type).length;
       assert.ok(count >= 1, `缺少数值：${difficulty}/${type}`);
       const selected = selectConceptByType("zh", difficulty, type, [], 0.5);
-      assert.equal(selected.difficulty, difficulty);
+      assert.ok(difficulties.includes(selected.difficulty));
       assert.equal(selected.questionTypeId, type);
     }
   }
@@ -30,8 +30,8 @@ try {
       BASIC_IMPROMPTU_TOPICS.some((item) => item.text === topic.text && item.difficulty === difficulty),
       `基础即兴主题不在对应难度池：${difficulty}/${topic.text}`,
     );
-    assert.ok(topic.text.length <= 20, `主题过长：${topic.text}`);
-    assert.ok(!/[?？]/.test(topic.text), `主题不应是问句：${topic.text}`);
+    assert.ok(topic.text.length <= 60, `问题过长：${topic.text}`);
+    assert.ok(/[?？]$/.test(topic.text), `即兴题应是自然问句：${topic.text}`);
     assert.equal(topic.questionTypeId, undefined);
     assert.equal(topic.task, undefined);
     const frameworkId = selectReferenceFrameworkForTopic(topic.text);
@@ -45,7 +45,7 @@ try {
   assert.ok(impromptuTurnEn.question);
   assert.ok(impromptuTurnEn.recommendedFrameworkId);
   assert.ok(impromptuTurnEn.frameworkSnapshot);
-  assert.ok(impromptuTurnEn.question.split(/\s+/).length <= 5);
+  assert.ok(impromptuTurnEn.question.split(/\s+/).length <= 40);
   assert.ok(impromptuTurnEn.frameworkSnapshot.steps.every((step) => !/[\u4e00-\u9fff]/.test(`${step.name}${step.instruction}`)));
   assert.equal(impromptuTurnEn.questionTypeId, undefined);
   assert.equal(impromptuTurnEn.alternativeFrameworkIds, undefined);

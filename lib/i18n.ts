@@ -237,7 +237,7 @@ const UI = {
       openingConcept: "本轮关键词",
       openingInterview: "面试问题",
       openingSpeech: "演讲任务",
-      openingMain: "主问题",
+      openingMain: "题目",
       followUpLabel: (round: number) => `追问 ${round}`,
       prepareFollowUp: "准备回答这个追问",
       difficultyBadge: (label: string) => `${label}难度`,

@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowRight, AudioLines, BookOpenText, Briefcase, FileText, Globe2, Presentation } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { usePracticeOperation } from "@/hooks/use-practice-operation";
 import { getModeCopy, getUi, type Language } from "@/lib/i18n";
 import {
   MODE_CATALOG,
@@ -29,6 +31,8 @@ function languageLabel(language: Language) {
 export default function Home() {
   const t = getUi("zh");
   const startPendingRef = useRef(false);
+  const operations = usePracticeOperation();
+  const [startError, setStartError] = useState("");
   const [trainingLanguages, setTrainingLanguages] = useState<Record<TrainingModeId, Language>>(() => Object.fromEntries(
     MODE_CATALOG.map((mode) => [mode.id, mode.defaultTrainingLanguage]),
   ) as Record<TrainingModeId, Language>);
@@ -46,28 +50,35 @@ export default function Home() {
     if (!mode || mode.availability !== "available") return;
 
     if (modeId === "ielts") {
-      window.location.href = "/ielts/setup";
+      window.location.assign("/ielts/setup");
       return;
     }
     if (!isPracticeMode(modeId)) return;
 
+    const operation = operations.begin(45_000);
+    if (!operation) return;
     startPendingRef.current = true;
+    setStartError("");
     const trainingLanguage = trainingLanguages[modeId] ?? mode.defaultTrainingLanguage;
     try {
-      const generated = await requestGeneratedQuestion(modeId, trainingLanguage).catch((error) => {
+      const generated = await requestGeneratedQuestion(modeId, trainingLanguage, undefined, operation.signal).catch((error) => {
         if (process.env.NODE_ENV === "development") console.error("question_generation_fallback", error);
         return undefined;
       });
+      if (!operation.isCurrent()) return;
       window.sessionStorage.setItem("speakup-session", JSON.stringify(createSession(modeId, generated, trainingLanguage)));
-      window.location.href = "/practice";
+      window.location.assign("/practice");
+    } catch {
+      if (operation.isCurrent()) setStartError("无法开始练习，请检查浏览器是否允许保存数据后重试。");
     } finally {
+      operation.finish();
       startPendingRef.current = false;
     }
   }
 
   function renderLanguageControl(mode: ModeProductConfig) {
     if (mode.supportedLanguages.length === 1) {
-      return <span className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-muted-foreground">{languageLabel(mode.supportedLanguages[0])}</span>;
+      return <span className={`inline-flex min-h-10 items-center rounded-lg border px-3 text-xs font-semibold ${mode.id === "ielts" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground"}`}>{languageLabel(mode.supportedLanguages[0])}</span>;
     }
 
     return (
@@ -99,7 +110,21 @@ export default function Home() {
     const available = !comingSoon && (mode.id === "ielts" || isPracticeMode(mode.id));
 
     return (
-      <article key={mode.id} className={`ds-card flex min-w-0 flex-col p-5 transition-colors sm:p-6 ${comingSoon ? "bg-[var(--ds-surface-subtle)]" : ""}`}>
+      <article
+        key={mode.id}
+        onPointerDown={available ? (event) => {
+          if (event.button !== 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          const card = event.currentTarget;
+          card.getAnimations().filter((animation) => animation.id === "card-press").forEach((animation) => animation.cancel());
+          card.animate([
+            { transform: "translateY(0) scale(1)", offset: 0 },
+            { transform: "translateY(3px) scale(.975)", offset: .25 },
+            { transform: "translateY(-3px) scale(1.005)", offset: .7 },
+            { transform: "translateY(0) scale(1)", offset: 1 },
+          ], { id: "card-press", duration: 360, easing: "ease-out" });
+        } : undefined}
+        className={`ds-card flex min-w-0 flex-col p-5 sm:p-7 ${available ? "home-mode-interactive" : ""} ${comingSoon ? "bg-[var(--ds-surface-subtle)]" : ""}`}
+      >
         <div className="flex items-start justify-between gap-4">
           <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${comingSoon ? "bg-[var(--ds-border)] text-[var(--ds-text-secondary)]" : "bg-[var(--ds-primary-subtle)] text-primary"}`}>
             <Icon className="size-5" />
@@ -107,11 +132,11 @@ export default function Home() {
           {comingSoon ? <span className="text-xs font-medium text-muted-foreground">{t.comingSoon}</span> : null}
         </div>
 
-        <h3 className="mt-4 text-lg font-semibold leading-7 text-foreground">{copy.name}</h3>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">{copy.description}</p>
-        {prominent ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{copy.flowLabel}</p> : null}
+        <h3 className="mt-5 text-xl font-semibold leading-7 tracking-tight text-foreground">{copy.name}</h3>
+        <p className="mt-2 max-w-prose text-sm leading-7 text-muted-foreground">{copy.description}</p>
+        {prominent ? <p className="mt-3 text-xs leading-6 text-muted-foreground">{copy.flowLabel}</p> : null}
 
-        <div className="mt-auto flex flex-col gap-3 pt-4">
+        <div className="mt-auto flex flex-col gap-4 pt-6">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-muted-foreground">{t.trainingLanguageLabel}</span>
             {renderLanguageControl(mode)}
@@ -131,43 +156,37 @@ export default function Home() {
   }
 
   return (
-    <main className="ds-v1 min-h-screen px-4 pb-12 pt-4 sm:px-8 sm:pt-6">
+    <main className="ds-v1 min-h-screen px-5 pb-16 pt-5 sm:px-8 sm:pb-20 sm:pt-6">
+      {startError ? <p role="alert" className="mx-auto mb-4 max-w-6xl text-sm text-destructive">{startError}</p> : null}
       <div className="page-shell">
-        <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
-          <a href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
+        <header className="flex items-center justify-between gap-4 border-b border-border pb-5">
+          <Link href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
             <span className="brand-mark">E</span>
-            <span className="text-lg font-semibold tracking-[-0.035em] text-foreground">{t.brandTitle}</span>
-          </a>
-          <span className="hidden text-xs font-medium text-muted-foreground sm:block">把练习变成清晰的表达</span>
+            <span className="text-lg font-semibold tracking-tight text-foreground">{t.brandTitle}</span>
+          </Link>
         </header>
 
-        <section className="mt-8 sm:mt-12">
+        <section className="mt-10 sm:mt-14">
           <div className="max-w-3xl">
-            <p className="section-kicker">ECLIPSAY · 表达练习</p>
-            <h1 className="page-title mt-3">把想法说清楚，<br className="hidden sm:block" />把知识讲明白。</h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">选择一种练习，按自己的节奏准备、录音，再获得具体反馈。</p>
+            <h1 className="text-[clamp(2rem,3.4vw,2.75rem)] font-semibold leading-[1.3] tracking-tight text-foreground">把想法说清楚，<br />把知识讲明白。</h1>
           </div>
 
-          <div className="mt-8 sm:mt-10">
+          <div className="mt-10 sm:mt-12">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <p className="section-kicker">01 · 从这里开始</p>
-                <h2 className="section-title mt-2">{t.basicTraining}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{t.basicTrainingSubtitle}</p>
+                <h2 className="text-xl font-semibold leading-7 tracking-tight text-foreground">{t.basicTraining}</h2>
               </div>
             </div>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="mt-5 grid gap-4 md:grid-cols-2 sm:gap-6">
               {basicModes.map((mode) => renderModeCard(mode, true))}
             </div>
           </div>
 
-          <div className="mt-10 sm:mt-12">
+          <div className="mt-12 sm:mt-16">
             <div>
-              <p className="section-kicker">02 · 针对性练习</p>
-              <h2 className="section-title mt-2">{t.specializedTraining}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{t.specializedTrainingSubtitle}</p>
+              <h2 className="text-xl font-semibold leading-7 tracking-tight text-foreground">{t.specializedTraining}</h2>
             </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-5 grid gap-4 sm:gap-6 md:grid-cols-2">
               {specializedModes.map((mode) => renderModeCard(mode, false))}
             </div>
           </div>

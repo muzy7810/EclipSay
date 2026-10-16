@@ -1,4 +1,5 @@
 import { enforceRateLimit } from "@/lib/api-rate-limit";
+import { readFormRequest } from "@/lib/api-request";
 
 // Each SOE-N request stays below 60 seconds; IELTS Part 2 may need several requests.
 const MAX_SECONDS = 120;
@@ -67,30 +68,32 @@ class SoeProviderError extends Error {
   }
 }
 
-function evaluate(url: string, audio: Uint8Array) {
+function evaluate(url: string, audio: Uint8Array, signal: AbortSignal) {
   return new Promise<unknown[]>((resolve, reject) => {
+    signal.throwIfAborted();
     const socket = new WebSocket(url);
     const messages: unknown[] = [];
     let finished = false;
     let sentAudio = false;
-    const timer = setTimeout(() => {
-      socket.close();
-      reject(new Error("SOE-N timed out"));
-    }, TIMEOUT_MS);
+    const timer = setTimeout(() => fail("SOE-N timed out"), TIMEOUT_MS);
+    const onAbort = () => fail("SOE-N cancelled");
+    const cleanup = () => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); };
     const fail = (reason: string) => {
       if (finished) return;
       finished = true;
-      clearTimeout(timer);
+      cleanup();
       socket.close();
       reject(new Error(reason));
     };
+    signal.addEventListener("abort", onAbort, { once: true });
     socket.addEventListener("message", (event) => {
+      if (finished) return;
       try {
         const message = JSON.parse(String(event.data)) as { code?: number; final?: number };
         messages.push(message);
         if (message.code !== undefined && message.code !== 0) {
           finished = true;
-          clearTimeout(timer);
+          cleanup();
           socket.close();
           reject(new SoeProviderError(message));
           return;
@@ -103,7 +106,7 @@ function evaluate(url: string, audio: Uint8Array) {
         }
         if (message.final === 1) {
           finished = true;
-          clearTimeout(timer);
+          cleanup();
           socket.close();
           resolve(messages);
         }
@@ -129,8 +132,9 @@ export async function POST(request: Request) {
   const secretKey = process.env.TENCENT_SOE_SECRET_KEY || process.env.TENCENT_ASR_SECRET_KEY;
   if (!appId || !secretId || !secretKey) return Response.json({ error: "SOE-N credentials are missing" }, { status: 503 });
 
-  const form = await request.formData().catch(() => null);
-  const file = form?.get("audio");
+  const incoming = await readFormRequest(request, 44 + 16_000 * 2 * MAX_SECONDS + 65_536);
+  if (incoming.error) return incoming.error;
+  const file = incoming.data!.get("audio");
   if (!(file instanceof File)) return Response.json({ error: "WAV audio is required" }, { status: 400 });
   if (file.size > 44 + 16_000 * 2 * MAX_SECONDS) return Response.json({ error: "IELTS recording supports up to 120 seconds" }, { status: 413 });
   const audio = new Uint8Array(await file.arrayBuffer());
@@ -138,21 +142,29 @@ export async function POST(request: Request) {
   if (parsed === null || parsed.duration > MAX_SECONDS) return Response.json({ error: "Expected 16 kHz mono PCM WAV, up to 120 seconds" }, { status: 422 });
 
   const voiceId = crypto.randomUUID();
+  const startedAt = performance.now();
+  const batchController = new AbortController();
+  const signal = AbortSignal.any([request.signal, batchController.signal]);
   try {
     // Keep each request below 60 seconds and avoid a near-empty final segment.
     const segmentCount = Math.ceil(parsed.duration / SEGMENT_SECONDS);
     const segmentBytes = Math.ceil(parsed.pcm.length / segmentCount / 2) * 2;
-    const segments = [];
+    const jobs: Array<{ offset: number; pcm: Uint8Array }> = [];
     for (let offset = 0; offset < parsed.pcm.length; offset += segmentBytes) {
       const pcm = parsed.pcm.subarray(offset, Math.min(offset + segmentBytes, parsed.pcm.length));
-      const segmentId = `${voiceId}-${segments.length + 1}`;
+      jobs.push({ offset, pcm });
+    }
+    // At most three bounded segments for a 120s answer. Preserve source order.
+    const segments = await Promise.all(jobs.map(async ({ offset, pcm }, index) => {
+      const segmentStartedAt = performance.now();
+      const segmentId = `${voiceId}-${index + 1}`;
       const wav = parsed.pcm.length <= segmentBytes ? audio : asWav(pcm);
       let rawMessages: unknown[];
       try {
-        rawMessages = await evaluate(await signedUrl(appId, secretId, secretKey, segmentId), wav);
+        rawMessages = await evaluate(await signedUrl(appId, secretId, secretKey, segmentId), wav, signal);
       } catch (error) {
         console.error("ielts_soe_segment_failed", {
-          segment: segments.length + 1,
+          segment: index + 1,
           offsetSeconds: offset / 32_000,
           durationSeconds: pcm.length / 32_000,
           error: error instanceof Error ? error.message : String(error),
@@ -161,10 +173,12 @@ export async function POST(request: Request) {
       }
       const final = [...rawMessages].reverse().find((item) => Boolean((item as { result?: unknown }).result)) as { result?: unknown } | undefined;
       if (!final?.result) throw new Error("SOE-N returned no evaluation result");
-      segments.push({ offsetSeconds: offset / 32_000, durationSeconds: pcm.length / 32_000, rawMessages, result: final.result });
-    }
-    return Response.json({ voiceId, durationSeconds: parsed.duration, segments, rawMessages: segments.length === 1 ? segments[0].rawMessages : undefined, result: segments.length === 1 ? segments[0].result : null });
+      console.info("ielts_soe_segment_timing", { segment: index + 1, elapsedMs: Math.round(performance.now() - segmentStartedAt) });
+      return { offsetSeconds: offset / 32_000, durationSeconds: pcm.length / 32_000, rawMessages, result: final.result };
+    }));
+    return Response.json({ voiceId, durationSeconds: parsed.duration, segments, rawMessages: segments.length === 1 ? segments[0].rawMessages : undefined, result: segments.length === 1 ? segments[0].result : null }, { headers: { "Server-Timing": `evaluation;dur=${Math.round(performance.now() - startedAt)}` } });
   } catch (error) {
+    batchController.abort();
     if (error instanceof SoeProviderError) {
       return Response.json({ error: error.message, providerResponse: error.response, voiceId }, { status: 502 });
     }

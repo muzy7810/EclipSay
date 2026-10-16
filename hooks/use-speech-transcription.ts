@@ -59,9 +59,9 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
     setErrorMessage("");
     setStatusMessage("");
     setIsTranscribing(false);
-  }, [cancelCurrentSession, text]);
+  }, [cancelCurrentSession]);
 
-  const transcribe = useCallback(async (audio: Blob, recordingDurationMs?: number) => {
+  const transcribe = useCallback(async (audio: Blob, recordingDurationMs?: number, options?: { preparedWav?: boolean; enablePoc?: boolean }) => {
     cancelCurrentSession();
     const sessionId = sessionIdRef.current;
     setTranscript("");
@@ -86,14 +86,16 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
     }
 
     let wav: Blob;
+    const conversionStartedAt = performance.now();
     try {
       debugTranscription("audio conversion started", {
         recordingDurationMs,
         originalSizeBytes: audio.size,
         originalMimeType: audio.type || "unknown",
       });
-      wav = await convertAudioBlobToWav(audio);
+      wav = options?.preparedWav ? audio : await convertAudioBlobToWav(audio);
       debugTranscription("audio conversion completed", {
+        elapsedMs: Math.round(performance.now() - conversionStartedAt),
         convertedSizeBytes: wav.size,
         convertedMimeType: wav.type,
       });
@@ -113,6 +115,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
       if (attempt > 0) {
         setStatusMessage(text.retryingStatus(attempt, MAX_AUTOMATIC_RETRIES));
         await wait(RETRY_DELAYS_MS[attempt - 1] ?? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]);
+        if (sessionId !== sessionIdRef.current) return false;
       } else {
         setStatusMessage(text.recognizing);
       }
@@ -134,7 +137,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
           startedAt: new Date(requestStartedAt).toISOString(),
         });
         const response = await fetch("/api/transcription", { method: "POST", body: formData, signal: controller.signal });
-        const result = await response.json().catch(() => ({ error: "语音识别服务返回了无法解析的结果。" })) as TranscriptionResponse;
+        const result = await response.json().catch(() => ({ error: text.transcriptionFailed })) as TranscriptionResponse;
         debugTranscription("request completed", {
           attempt: attempt + 1,
           elapsedMs: Date.now() - requestStartedAt,
@@ -143,34 +146,44 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
           error: result.error,
         });
         if (!response.ok || !result.transcript?.trim()) {
-          const error = new Error(result.error || "语音识别没有返回文字。") as Error & { retryable?: boolean };
-          error.retryable = Boolean(result.retryable) || response.status >= 500;
+          const error = new Error(trainingLanguage === "en" ? text.transcriptionFailed : result.error || text.transcriptionFailed) as Error & { retryable?: boolean };
+          error.retryable = typeof result.retryable === "boolean" ? result.retryable : response.status >= 500;
           throw error;
         }
         if (sessionId !== sessionIdRef.current) return false;
         setTranscript(result.transcript.trim());
-        setTranscriptionResult({
+        const observation: TranscriptionResult = {
           rawTranscript: result.transcript.trim(),
           ...(typeof result.audioDurationMs === "number" ? { asrAudioDurationMs: result.audioDurationMs } : {}),
           timing: result.timing?.source ? result.timing : { source: "none" },
-        });
+        };
+        setTranscriptionResult(observation);
         setErrorMessage("");
         setStatusMessage("");
         setIsTranscribing(false);
         activeControllerRef.current = null;
-        if (result.soePocEnabled && trainingLanguage === "en" && wav.size <= 44 + 16_000 * 2 * 60) {
+        // Ordinary English training does not consume pronunciation results.
+        // Keep the old experiment explicitly opt-in; IELTS owns its parallel call.
+        if (options?.enablePoc === true && result.soePocEnabled && trainingLanguage === "en" && wav.size <= 44 + 16_000 * 2 * 60) {
           const soeForm = new FormData();
           soeForm.append("audio", wav, "answer.wav");
-          void fetch("/api/soe-poc", { method: "POST", body: soeForm })
+          activeControllerRef.current = controller;
+          const soeTimeout = window.setTimeout(() => controller.abort(), 90_000);
+          void fetch("/api/soe-poc", { method: "POST", body: soeForm, signal: controller.signal })
             .then(async (soeResponse) => {
               const raw = await soeResponse.json() as { error?: string };
               if (!soeResponse.ok) throw new Error(raw.error || `SOE-N HTTP ${soeResponse.status}`);
+              if (sessionId !== sessionIdRef.current) return;
               sessionStorage.setItem("eclipsay:soe-poc:last", JSON.stringify(raw));
               if (process.env.NODE_ENV !== "production") console.info("soe_poc_raw_json", JSON.stringify(raw));
             })
-            .catch((soeError) => console.warn("soe_poc_failed", soeError));
+            .catch((soeError) => { if (!controller.signal.aborted) console.warn("soe_poc_failed", soeError); })
+            .finally(() => {
+              window.clearTimeout(soeTimeout);
+              if (activeControllerRef.current === controller) activeControllerRef.current = null;
+            });
         }
-        return true;
+        return observation;
       } catch (error) {
         const isTimeout = error instanceof DOMException && error.name === "AbortError";
         const retryable = isTimeout || error instanceof TypeError || !(error instanceof Error) || Boolean((error as Error & { retryable?: boolean }).retryable);

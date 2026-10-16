@@ -1,4 +1,5 @@
 import { enforceRateLimit } from "@/lib/api-rate-limit";
+import { readFormRequest } from "@/lib/api-request";
 import type { DeliveryTimingSegment } from "@/lib/practice-session";
 
 type TencentWord = { word?: string; start_time?: number; end_time?: number };
@@ -104,7 +105,13 @@ function splitWav(audioBuffer: ArrayBuffer, secondsPerChunk = 50) {
     const chunkId = String.fromCharCode(...bytes.subarray(offset, offset + 4));
     const chunkLength = view.getUint32(offset + 4, true);
     const contentStart = offset + 8;
+    if (contentStart + chunkLength > bytes.length) {
+      throw new TencentApiFailure("录音文件不完整，请重新录制。", 422, false, "TruncatedWav");
+    }
     if (chunkId === "fmt " && chunkLength >= 16) {
+      if (view.getUint16(contentStart, true) !== 1) {
+        throw new TencentApiFailure("录音文件格式不正确，请重新录制。", 422, false, "UnsupportedWav");
+      }
       channels = view.getUint16(contentStart + 2, true);
       sampleRate = view.getUint32(contentStart + 4, true);
       bitsPerSample = view.getUint16(contentStart + 14, true);
@@ -116,7 +123,7 @@ function splitWav(audioBuffer: ArrayBuffer, secondsPerChunk = 50) {
     }
     offset = contentStart + chunkLength + (chunkLength % 2);
   }
-  if (dataStart < 0 || !dataLength || channels !== 1 || bitsPerSample !== 16) {
+  if (dataStart < 0 || !dataLength || dataLength % 2 !== 0 || sampleRate !== 16_000 || channels !== 1 || bitsPerSample !== 16) {
     throw new TencentApiFailure("录音文件格式不正确，请重新录制。", 422, false, "UnsupportedWav");
   }
 
@@ -286,12 +293,9 @@ export async function POST(request: Request) {
   if (limited) return limited;
 
   const requestStartedAt = Date.now();
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    return Response.json({ error: "无法读取上传的录音文件。", retryable: false }, { status: 400 });
-  }
+  const incoming = await readFormRequest(request, MAX_AUDIO_BYTES + 65_536);
+  if (incoming.error) return incoming.error;
+  const form = incoming.data!;
 
   const audio = form.get("audio");
   const languageValue = form.get("trainingLanguage") ?? form.get("language");
@@ -356,7 +360,7 @@ export async function POST(request: Request) {
         "Content-Length": String(audio.size),
       },
       body: audioBuffer,
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, request.signal]),
     });
     const responseText = await response.text();
     let payload: TencentFlashResult = {};
@@ -378,13 +382,14 @@ export async function POST(request: Request) {
     });
 
     if (response.status === 404 && payload.code === undefined) {
+      const flashMs = Date.now() - requestStartedAt;
       console.info("tencent_asr_fallback_started", { provider: "sentence-recognition", reason: "flash-http-404" });
       const fallback = await recognizeWithSentenceApi(
         audioBuffer,
         engine,
         secretId,
         secretKey,
-        controller.signal,
+        AbortSignal.any([controller.signal, request.signal]),
       );
       console.info("tencent_asr_fallback_finished", {
         provider: "sentence-recognition",
@@ -401,7 +406,7 @@ export async function POST(request: Request) {
         audioDurationMs: fallback.audioDurationMs,
         timing: fallback.timing.segments.length ? fallback.timing : { source: "none" },
         soePocEnabled: process.env.TENCENT_SOE_POC_ENABLED === "1" && language === "en",
-      });
+      }, { headers: { "Server-Timing": `flash;dur=${flashMs}, sentence;dur=${Date.now() - requestStartedAt - flashMs}` } });
     }
 
     if (!response.ok || payload.code !== 0) {
@@ -420,7 +425,7 @@ export async function POST(request: Request) {
       audioDurationMs: payload.audio_duration,
       timing: normalizeFlashTiming(payload),
       soePocEnabled: process.env.TENCENT_SOE_POC_ENABLED === "1" && language === "en",
-    });
+    }, { headers: { "Server-Timing": `recognition;dur=${Date.now() - requestStartedAt}` } });
   } catch (error) {
     if (error instanceof TencentApiFailure) {
       console.error("tencent_asr_fallback_failed", {
@@ -431,7 +436,7 @@ export async function POST(request: Request) {
         message: error.message.slice(0, 240),
       });
       return Response.json({
-        error: error.message || "语音识别服务暂时不可用。",
+        error: error.status === 422 ? "录音文件无法读取，请重新录制。" : "这次没有成功识别回答，请稍后重试。",
         retryable: error.retryable,
         code: error.code,
       }, { status: error.status });

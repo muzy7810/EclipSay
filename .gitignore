@@ -45,3 +45,6 @@ next-env.d.ts
 /.codex/
 /outputs/
 /work/
+# Local recordings, raw transcripts, audit fixtures and downloaded audit tools.
+/artifacts/
+*.tsbuildinfo

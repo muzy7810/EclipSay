@@ -75,8 +75,14 @@ export async function convertAudioBlobToWav(audio: Blob, maxDurationSeconds?: nu
   if (!AudioContextClass) throw new Error("当前浏览器无法处理录音格式，请使用最新版 Chrome 或 Edge。");
 
   const context = new AudioContextClass();
+  let decodeTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const decoded = await context.decodeAudioData(await audio.arrayBuffer());
+    const decoded = await Promise.race([
+      audio.arrayBuffer().then((buffer) => context.decodeAudioData(buffer)),
+      new Promise<never>((_, reject) => {
+        decodeTimer = setTimeout(() => reject(new Error("Audio decoding timed out")), 20_000);
+      }),
+    ]);
     const mono = mixToMono(decoded);
     const capped = maxDurationSeconds === undefined
       ? mono
@@ -90,6 +96,7 @@ export async function convertAudioBlobToWav(audio: Blob, maxDurationSeconds?: nu
     });
     throw new Error("录音文件处理失败，请重新录制。");
   } finally {
-    await context.close().catch(() => undefined);
+    clearTimeout(decodeTimer);
+    void context.close().catch(() => undefined);
   }
 }

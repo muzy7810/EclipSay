@@ -72,7 +72,9 @@ try {
     for (const language of ["zh", "en"]) {
       for (const difficulty of ["简单", "普通", "困难"]) {
         const draws = Array.from({ length: 3 }, () => drawMainQuestion(mode, difficulty, language));
-        assert.ok(draws.every((question) => question.difficulty === difficulty && question.text.trim()), `${mode}/${language}/${difficulty}`);
+        // Concept explanation intentionally draws from one reviewed pool;
+        // difficulty is internal metadata, not a user-selected filter.
+        assert.ok(draws.every((question) => (mode === "concept" || question.difficulty === difficulty) && question.text.trim()), `${mode}/${language}/${difficulty}`);
         assert.ok(draws.every((question) => language === "zh" || !/[\u4e00-\u9fff]/.test(`${question.text} ${question.context ?? ""}`)), `${mode}/${language}/${difficulty}: mixed language`);
         assert.notEqual(draws[0].id, draws[1].id, `${mode}/${language}/${difficulty}: immediate repeat`);
         assert.notEqual(draws[1].id, draws[2].id, `${mode}/${language}/${difficulty}: immediate repeat`);

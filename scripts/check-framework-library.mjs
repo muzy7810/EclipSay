@@ -35,6 +35,12 @@ try {
   const missingConceptTypes = CONCEPT_BANK_ZH
     .filter((item) => !(item.text.trim().toLocaleLowerCase() in conceptMap))
     .map((item) => item.text);
+  // The reviewed unified bank intentionally permits general_concept as its
+  // default. Validate the resolved type rather than requiring legacy overrides
+  // for every new term; retain override coverage in the report for inspection.
+  const invalidConceptTypes = CONCEPT_BANK_ZH
+    .filter((item) => !Object.hasOwn(QUESTION_TYPES, getConceptQuestionTypeId(item.text, "zh")))
+    .map((item) => item.text);
 
   const conceptTypeCounts = {};
   for (const item of CONCEPT_BANK_ZH) {
@@ -50,11 +56,12 @@ try {
     invalidQuestionTypes,
     conceptBankTotal: CONCEPT_BANK_ZH.length,
     conceptMapTotal: Object.keys(conceptMap).length,
-    missingConceptTypes,
+    defaultedConceptTypes: missingConceptTypes,
+    invalidConceptTypes,
     conceptTypeCounts,
   }, null, 2));
 
-  if (invalidFrameworks.length || invalidQuestionTypes.length || missingConceptTypes.length) {
+  if (invalidFrameworks.length || invalidQuestionTypes.length || invalidConceptTypes.length) {
     process.exitCode = 1;
   }
 } finally {

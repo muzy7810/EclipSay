@@ -5,6 +5,7 @@ import type { FrameworkId, FrameworkSnapshot, QuestionTypeId } from "../framewor
 import type { ImpromptuTask } from "../impromptu-task";
 import { getScoringPrompt } from "./prompts";
 import { calculateDeliveryMetrics } from "../delivery/metrics";
+import { verifiedDeliveryFeedback } from "../delivery/feedback";
 import { parseEvaluationModelText, type EvaluationResult } from "./schema";
 
 export interface ScoringTurn {
@@ -41,10 +42,9 @@ export class ScoringServiceError extends Error {
 }
 
 function providerErrorMessage(status: number) {
-  if (status === 401) return "DeepSeek API 密钥未通过验证，需要重新配置。";
-  if (status === 402) return "DeepSeek API 余额不足，请充值后再试。";
+  if (status === 401 || status === 402) return "暂时无法完成评分，请稍后重试。";
   if (status === 429) return "评分请求过于频繁，请稍等片刻后重试。";
-  if (status === 503) return "DeepSeek 服务当前较繁忙，请稍后重试。";
+  if (status === 503) return "当前服务较繁忙，请稍后重试。";
   return "评分生成失败，请重新生成。";
 }
 
@@ -91,15 +91,15 @@ function buildScoringContext(input: ScoringInput) {
   return lines.join("\n");
 }
 
-export async function scoreConversation(input: ScoringInput): Promise<EvaluationResult> {
+export async function scoreConversation(input: ScoringInput, signal?: AbortSignal): Promise<EvaluationResult> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new ScoringServiceError(503, "DeepSeek AI 评分尚未完成连接。");
+  if (!apiKey) throw new ScoringServiceError(503, "评分暂时不可用，请稍后重试。");
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   const observations = input.turns.flatMap((turn) => turn.deliveryObservation ? [turn.deliveryObservation] : []);
   const objectiveDelivery = calculateDeliveryMetrics(observations, input.trainingLanguage);
-  const requestBody = JSON.stringify({
+  const requestPayload = {
     model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
     messages: [
       { role: "system", content: getScoringPrompt(input.mode, input.feedbackLanguage) },
@@ -128,7 +128,7 @@ export async function scoreConversation(input: ScoringInput): Promise<Evaluation
     temperature: 0.1,
     max_tokens: 1600,
     stream: false,
-  });
+  };
 
   const requestModelContent = async () => {
     const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
@@ -137,8 +137,8 @@ export async function scoreConversation(input: ScoringInput): Promise<Evaluation
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: requestBody,
-      signal: controller.signal,
+      body: JSON.stringify(requestPayload),
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
     });
 
     if (!response.ok) {
@@ -163,19 +163,7 @@ export async function scoreConversation(input: ScoringInput): Promise<Evaluation
       const content = await requestModelContent();
       try {
         const parsed = parseEvaluationModelText(content, input.mode);
-        const fillerExpressions = new Set(objectiveDelivery.fluency.fillerCandidates.map((item) => item.expression));
-        const fillerWords = parsed.deliveryAnalysis.fillerWords
-          .filter((item) => fillerExpressions.has(item.word))
-          .map((item) => ({
-            word: item.word,
-            count: Math.min(item.count, objectiveDelivery.fluency.fillerCandidates.find((candidate) => candidate.expression === item.word)?.count ?? 0),
-          }))
-          .filter((item) => item.count > 0);
-        const fillerCount = Math.min(
-          parsed.deliveryAnalysis.fillerCount,
-          fillerWords.reduce((sum, item) => sum + item.count, 0),
-          objectiveDelivery.fluency.fillerCandidateCount,
-        );
+        const verifiedFluency = verifiedDeliveryFeedback(objectiveDelivery, parsed.deliveryAnalysis, input.feedbackLanguage);
         const deliveryPerformance: EvaluationResult["deliveryPerformance"] = observations.length
           ? {
               status: "available",
@@ -185,12 +173,12 @@ export async function scoreConversation(input: ScoringInput): Promise<Evaluation
               speakingRate: objectiveDelivery.speakingRate,
               fluency: {
                 fillerCandidateCount: objectiveDelivery.fluency.fillerCandidateCount,
-                fillerCount,
-                fillerWords,
+                fillerCount: verifiedFluency.fillerCount,
+                fillerWords: verifiedFluency.fillerWords,
                 repetitionCandidateCount: objectiveDelivery.fluency.repetitionCandidateCount,
-                repetitionCount: Math.min(parsed.deliveryAnalysis.repetitionCount, objectiveDelivery.fluency.repetitionCandidateCount),
+                repetitionCount: verifiedFluency.repetitionCount,
                 selfCorrectionCount: parsed.deliveryAnalysis.selfCorrectionCount,
-                feedback: parsed.deliveryAnalysis.feedback,
+                feedback: verifiedFluency.feedback,
               },
               pauseAnalysis: objectiveDelivery.pauseAnalysis,
             }
@@ -200,6 +188,18 @@ export async function scoreConversation(input: ScoringInput): Promise<Evaluation
         const message = error instanceof Error ? error.message : "Unknown validation error";
         if (attempt === 1) {
           console.error("deepseek_scoring_invalid_json_retry", message);
+          // The existing retry must address the validation error rather than
+          // regenerate the same invalid structure. Keep strict validation and
+          // the original attempt/time budget; do not repair or invent scores.
+          requestPayload.messages.push(
+            { role: "assistant", content },
+            { role: "user", content: [
+              "上一份 JSON 未通过结构校验。请针对以下错误修正后，只返回符合原定结构的完整 JSON：",
+              message.slice(0, 1500),
+              "不要新增解释性字段。dimensions 每项只能包含 key、name、score、maxScore、diagnosis、evidence。",
+              "不得添加 dependencies、dimensionNote 或其他额外键。保持原有评分标准，在符合字段约束的前提下保留原分数及真实依据，不要为了修复结构重新改分或编造内容。",
+            ].join("\n") },
+          );
           continue;
         }
         console.error("deepseek_scoring_invalid_json", message);

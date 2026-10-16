@@ -10,6 +10,7 @@ type RateLimitBucket = {
 };
 
 const buckets = new Map<string, RateLimitBucket>();
+const MAX_BUCKETS = 2048;
 let lastCleanupAt = Date.now();
 
 function requestIp(request: Request) {
@@ -30,7 +31,17 @@ export function enforceRateLimit(request: Request, options: RateLimitOptions) {
     lastCleanupAt = now;
   }
 
-  const key = `${options.scope}:${requestIp(request)}`;
+  // This bounds each instance even if callers rotate spoofed IP headers.
+  // A distributed quota still has to be enforced at the hosting edge.
+  const globalKey = `${options.scope}:instance`;
+  const previousGlobal = buckets.get(globalKey);
+  const global = !previousGlobal || previousGlobal.resetAt <= now
+    ? { count: 0, resetAt: now + windowMs } : previousGlobal;
+  if (global.count >= 120 || buckets.size >= MAX_BUCKETS) {
+    return Response.json({ error: "当前请求较多，请稍后重试。", retryable: false },
+      { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil((global.resetAt - now) / 1000))) } });
+  }
+  const key = `${options.scope}:client:${requestIp(request)}`;
   const current = buckets.get(key);
   const bucket = !current || current.resetAt <= now
     ? { count: 0, resetAt: now + windowMs }
@@ -44,6 +55,8 @@ export function enforceRateLimit(request: Request, options: RateLimitOptions) {
     );
   }
 
+  global.count += 1;
+  buckets.set(globalKey, global);
   bucket.count += 1;
   buckets.set(key, bucket);
   return null;

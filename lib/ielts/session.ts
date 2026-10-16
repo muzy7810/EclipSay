@@ -100,7 +100,13 @@ export function loadIeltsSession(): IeltsPracticeSession | null {
     const stored = window.sessionStorage.getItem(IELTS_SESSION_STORAGE_KEY);
     if (!stored) return null;
     const result = ieltsSessionSchema.safeParse(JSON.parse(stored));
-    return result.success ? result.data : null;
+    if (!result.success) return null;
+    const session = result.data;
+    if (!session.turns.length || session.currentQuestionIndex > session.turns.length) return null;
+    if (session.phase === "complete") {
+      if (session.currentQuestionIndex !== session.turns.length || session.turns.some((turn) => !turn.answer?.trim())) return null;
+    } else if (!session.turns[session.currentQuestionIndex] || session.turns.slice(0, session.currentQuestionIndex).some((turn) => !turn.answer?.trim())) return null;
+    return session;
   } catch {
     return null;
   }

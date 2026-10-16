@@ -96,6 +96,42 @@ try {
   validateScoringResult({ result: valid }, "impromptu");
   validateScoringResult({ data: { result: valid } }, "impromptu");
   validateScoringResult({ data: [valid] }, "impromptu");
+  // Real release smoke exposed repeated extra dimension keys. The retry must
+  // carry its validation error, while invalid scores/fields remain rejected.
+  const { scoreConversation } = await server.ssrLoadModule("/lib/scoring/scoring-service.ts");
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "test-only-not-a-real-key";
+  const requests = [];
+  const modelResult = {
+    contentPerformance: baseWithoutFramework,
+    deliveryAnalysis: { fillerCount: 0, fillerWords: [], repetitionCount: 0, selfCorrectionCount: 0, feedback: "本轮没有明显的填充或无意义重复。" },
+  };
+  const extraKey = { ...modelResult, contentPerformance: { ...baseWithoutFramework, dimensions: valid.dimensions.map((d, i) => i === 2 ? { ...d, dependencies: [] } : d) } };
+  try {
+    globalThis.fetch = async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ choices: [{ message: { content: JSON.stringify(requests.length === 1 ? extraKey : modelResult) } }] });
+    };
+    const input = { mode: "impromptu", difficulty: "普通", trainingLanguage: "en", feedbackLanguage: "zh", turns: [{ question: "Where do you study?", answer: "I prefer studying at a library because it is quiet." }] };
+    const repairedResult = await scoreConversation(input);
+    if (requests.length !== 2 || repairedResult.contentPerformance.totalScore !== 60) throw new Error("结构纠错重试改变了分数或次数。");
+    const repair = requests[1].messages.at(-1);
+    if (repair.role !== "user" || !repair.content.includes("unrecognized_keys") || !repair.content.includes("dependencies")) throw new Error("结构重试未提供真实校验错误。");
+    if (requests[1].messages.at(-2).role !== "assistant") throw new Error("结构重试缺少待修正的原始 JSON。");
+    requests.length = 0;
+    globalThis.fetch = async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return Response.json({ choices: [{ message: { content: JSON.stringify(extraKey) } }] });
+    };
+    let rejected = false;
+    try { await scoreConversation(input); } catch (error) { rejected = error.status === 502; }
+    if (!rejected || requests.length !== 2) throw new Error("连续非法结果必须仍然失败，且不能无限重试。");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = originalKey;
+  }
   console.log("[scoring validation] PASS");
 } finally {
   await server.close();

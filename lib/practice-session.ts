@@ -414,7 +414,11 @@ function recentQuestionKey(mode: PracticeMode, language: Language, difficulty: Q
 function readRecentQuestions(): RecentQuestionHistory {
   if (typeof window === "undefined") return {};
   try {
-    return JSON.parse(window.localStorage.getItem(RECENT_QUESTIONS_KEY) ?? "{}") as RecentQuestionHistory;
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_QUESTIONS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed)
+      .filter(([key, values]) => /^(impromptu|concept|defense|speech):(zh|en):(简单|普通|困难)$/.test(key) && Array.isArray(values))
+      .map(([key, values]) => [key, (values as unknown[]).filter((value): value is string => typeof value === "string" && value.length <= 1000).slice(-20)]));
   } catch {
     return {};
   }
@@ -446,7 +450,8 @@ function rememberRecentQuestion(mode: PracticeMode, language: Language, difficul
   const normalized = value.trim().toLocaleLowerCase();
   const recent = (history[key] ?? []).filter((item) => item.trim().toLocaleLowerCase() !== normalized);
   history[key] = [...recent, value].slice(mode === "concept" ? -12 : -5);
-  window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history));
+  try { window.localStorage.setItem(RECENT_QUESTIONS_KEY, JSON.stringify(history)); }
+  catch { /* Recent-question history is optional; it must not block practice. */ }
 }
 
 export function drawMainQuestion(
@@ -500,12 +505,13 @@ export function chooseRandomDifficulty(randomValue = Math.random()): QuestionDif
   return "困难";
 }
 
-export async function requestGeneratedQuestion(mode: PracticeMode, trainingLanguage: Language = "zh", difficulty?: QuestionDifficulty): Promise<GeneratedQuestion> {
+export async function requestGeneratedQuestion(mode: PracticeMode, trainingLanguage: Language = "zh", difficulty?: QuestionDifficulty, signal?: AbortSignal): Promise<GeneratedQuestion> {
   const isBasicImpromptuRequest = mode === "impromptu";
   const recent = mode === "concept"
     ? recentConcepts(trainingLanguage)
     : recentModeQuestions(mode, trainingLanguage, mode === "impromptu" || mode === "speech" ? undefined : difficulty);
   const response = await fetch("/api/question", {
+    signal: signal ?? AbortSignal.timeout(45_000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -518,6 +524,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, trainingLangu
     }),
   });
   const payload = await response.json().catch(() => ({})) as Partial<GeneratedQuestion> & { error?: string };
+  signal?.throwIfAborted();
   if (!response.ok || payload.mode !== mode || !payload.question || !payload.difficulty || (payload.language && payload.language !== trainingLanguage)) {
     throw new Error(payload.error || "题目生成失败，请重试。");
   }
@@ -673,9 +680,9 @@ function hydrateTurnMeta(turn: Turn, mode: PracticeMode, language: Language): Tu
 }
 
 function answerExcerpt(session: PracticeSession) {
-  const answer = session.turns[session.turns.length - 1]?.answer?.replace(/\s+/g, "").slice(0, 22);
+  const answer = session.turns[session.turns.length - 1]?.answer?.replace(/\s+/g, " ").trim().slice(0, 60);
   const fallback = session.trainingLanguage === "en" ? "your previous answer" : "刚才的回答";
-  return answer ? `“${answer}${answer.length >= 22 ? "…" : ""}”` : fallback;
+  return answer ? `“${answer}${answer.length >= 60 ? "…" : ""}”` : fallback;
 }
 
 export function createFollowUp(session: PracticeSession): string {
@@ -704,32 +711,35 @@ export function createFollowUp(session: PracticeSession): string {
     },
     defense: {
       zh: [
-        (value) => `你刚才提到${value}。当时你具体采取了哪些行动？最后结果如何？`,
-        (value) => `你刚才提到${value}。这件事里哪些部分是你个人负责的？别人可以如何验证你的贡献？`,
-        (value) => `回到你刚才提到的${value}，当时为什么选择这种处理方式？还有别的选择吗？`,
-        (value) => `你刚才提到${value}。如果当时关键条件发生变化，你会如何调整？`,
-        () => "回看这次经历，你认为最需要改进的一个具体做法是什么？为什么？",
+        () => "能用一个具体例子说明你刚才的回答吗？",
+        () => "这里最能体现你个人作用的是哪一点？",
+        () => "你做这个判断时，最看重哪个因素？",
+        () => "如果最重要的条件改变，你会优先调整哪一步？",
+        () => "回看刚才的思路，你最想改进哪一点？",
       ],
       en: [
-        (value) => `You mentioned ${value}. What specifically did you do, and what was the result?`,
-        (value) => `You mentioned ${value}. Which parts were your personal responsibility, and how could others verify your contribution?`,
-        (value) => `Going back to ${value}, why did you choose that approach? What other options did you consider?`,
-        (value) => `You mentioned ${value}. If a key condition had changed, how would you have adjusted?`,
-        () => "Looking back, what is one specific thing you would improve, and why?",
+        () => "Could you illustrate your answer with a specific example?",
+        () => "Which part best shows your own contribution?",
+        () => "What mattered most when you made that judgment?",
+        () => "If the most important condition changed, what would you adjust first?",
+        () => "Looking back at your approach, what would you most want to improve?",
       ],
     },
     speech: {
       zh: [
         (value) => `听完你的介绍，我还不清楚${value}和我们接下来要做的事情有什么直接关系，你能具体说明吗？`,
         (value) => `如果我们对${value}仍然有疑虑，你最希望我们记住哪一个理由或例子？`,
+        () => "什么情况会让你调整刚才提出的做法？",
       ],
       en: [
         (value) => `After hearing your talk, I am still not clear how ${value} affects what we should do next. Could you explain?`,
         (value) => `If we still had doubts about ${value}, what one reason or example would you want us to remember?`,
+        () => "What would make you reconsider the approach you described?",
       ],
     },
   };
-  return templates[session.mode][session.trainingLanguage === "en" ? "en" : "zh"][index](excerpt);
+  const pool = templates[session.mode][session.trainingLanguage === "en" ? "en" : "zh"];
+  return pool[Math.max(0, Math.min(index, pool.length - 1))](excerpt);
 }
 
 export function saveSession(session: PracticeSession) {
@@ -737,12 +747,13 @@ export function saveSession(session: PracticeSession) {
 }
 
 export function loadSession(): PracticeSession | null {
-  const value = window.sessionStorage.getItem("speakup-session");
-  if (!value) return null;
   try {
+    const value = window.sessionStorage.getItem("speakup-session");
+    if (!value) return null;
     const parsed = JSON.parse(value) as PracticeSession;
     const modeInfo = MODES.find((mode) => mode.id === parsed.mode);
     if (!modeInfo) return null;
+    if (!Array.isArray(parsed.turns) || !parsed.turns.length || !Number.isInteger(parsed.round) || parsed.round < 0 || parsed.round !== parsed.turns.length - 1 || parsed.turns.some((turn) => !turn || typeof turn.question !== "string" || !turn.question.trim()) || parsed.turns.slice(0, -1).some((turn) => !turn.answer?.trim())) return null;
 
     // V0.2 basic modes are single-turn. Do not resume old in-progress sessions
     // that were already inside the removed follow-up flow.
@@ -760,7 +771,7 @@ export function loadSession(): PracticeSession | null {
       trainingLanguage: sessionLanguage,
       language: sessionLanguage,
       followUpCount: parsed.mode === "speech"
-        ? parsed.turns[0]?.task?.maxFollowUps ?? parsed.followUpCount ?? modeInfo.followUpCount
+        ? parsed.stage === "complete" ? parsed.round : parsed.turns[0]?.task?.maxFollowUps ?? parsed.followUpCount ?? modeInfo.followUpCount
         : modeInfo.followUpCount,
       turns: parsed.turns.map((turn) => hydrateTurnMeta(turn, parsed.mode, sessionLanguage)),
     };

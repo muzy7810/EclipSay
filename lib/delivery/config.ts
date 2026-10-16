@@ -22,5 +22,9 @@ export const FILLER_EXPRESSIONS = [
   "嗯",
   "呃",
   "额",
+  "um",
+  "uh",
+  "erm",
+  "er",
 ] as const;
 

@@ -8,6 +8,7 @@ import { getFramework } from "@/lib/frameworks/library";
 import { BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFrameworkSnapshot, getBasicImpromptuTopicPrompt, selectReferenceFrameworkForTopic } from "@/lib/basic-training";
 import { buildFallbackImpromptuTask, getImpromptuTaskGenerationHint, type ImpromptuTask } from "@/lib/impromptu-task";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
+import { readJsonRequest } from "@/lib/api-request";
 
 type QuestionRequest = { mode?: PracticeMode; trainingLanguage?: Language; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[]; excludeTopics?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
@@ -121,14 +122,11 @@ export async function POST(request: Request) {
   const limited = enforceRateLimit(request, { scope: "question", limit: 24 });
   if (limited) return limited;
 
-  let body: QuestionRequest;
-  try {
-    body = await request.json() as QuestionRequest;
-  } catch {
-    return Response.json({ error: "请求内容无法读取。" }, { status: 400 });
-  }
+  const incoming = await readJsonRequest(request);
+  if (incoming.error) return incoming.error;
+  const body = incoming.data as QuestionRequest;
 
-  if (!body.mode || !(body.mode in MODE_PROMPTS)) {
+  if (typeof body.mode !== "string" || !Object.hasOwn(MODE_PROMPTS, body.mode)) {
     return Response.json({ error: "训练模式无效。" }, { status: 400 });
   }
   if (body.excludeConcepts && (!Array.isArray(body.excludeConcepts) || body.excludeConcepts.length > 36 || body.excludeConcepts.some((value) => typeof value !== "string" || value.length > 100))) {
@@ -256,7 +254,7 @@ export async function POST(request: Request) {
         max_tokens: isBasicImpromptu ? 120 : body.mode === "impromptu" ? 420 : body.mode === "speech" ? 900 : 220,
         stream: false,
       }),
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, request.signal]),
     });
 
     if (!response.ok) {

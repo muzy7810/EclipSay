@@ -3,7 +3,7 @@ import { part1Topics, topicSets } from "./question-bank";
 
 const RECENT_TOPICS_KEY = "eclipsay:ielts:recent-topics-v1";
 
-function chooseTopic<T extends { id: string }>(items: readonly T[], kind: "part1" | "part2") {
+function chooseTopic<T extends { id: string }>(items: readonly T[], kind: "part1" | "part2", excludedIds: string[] = []) {
   let recent: string[] = [];
   if (typeof window !== "undefined") {
     try {
@@ -11,8 +11,9 @@ function chooseTopic<T extends { id: string }>(items: readonly T[], kind: "part1
       if (Array.isArray(stored[kind])) recent = stored[kind].filter((id): id is string => typeof id === "string").slice(-8);
     } catch { /* Storage is optional; random selection still works. */ }
   }
-  const available = items.filter((item) => !recent.includes(item.id));
-  const pool = available.length ? available : items;
+  const eligible = items.filter((item) => !excludedIds.includes(item.id));
+  const available = eligible.filter((item) => !recent.includes(item.id));
+  const pool = available.length ? available : eligible;
   const selected = pool[Math.floor(Math.random() * pool.length)];
   if (typeof window !== "undefined" && selected) {
     try {
@@ -27,9 +28,10 @@ function chooseTopic<T extends { id: string }>(items: readonly T[], kind: "part1
 }
 
 export function createQuestionSelection(scope: IeltsTrainingScope) {
-  const selectedPart1Topics = scope === "full_mock"
-    ? [chooseTopic(part1Topics, "part1"), chooseTopic(part1Topics, "part1")]
-    : scope === "part1" ? [chooseTopic(part1Topics, "part1")] : [];
+  const firstPart1 = scope === "full_mock" || scope === "part1" ? chooseTopic(part1Topics, "part1") : undefined;
+  const selectedPart1Topics = firstPart1
+    ? scope === "full_mock" ? [firstPart1, chooseTopic(part1Topics, "part1", [firstPart1.id])] : [firstPart1]
+    : [];
   const topic = scope === "part1" ? undefined : chooseTopic(topicSets, "part2");
   const turns: IeltsTurn[] = [];
   for (const part1 of selectedPart1Topics) {

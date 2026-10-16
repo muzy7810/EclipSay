@@ -69,6 +69,64 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .ds-card { min-width: 0; }
 .ds-card:hover { border-color: var(--ds-border-strong); }
 .ds-card:focus-within { border-color: var(--ds-primary); }
+.training-page .training-difficulty[data-difficulty="简单"] {
+  --difficulty-ink: var(--ds-success); --difficulty-surface: var(--ds-success-subtle);
+}
+.training-page .training-difficulty[data-difficulty="普通"] {
+  --difficulty-ink: var(--ds-warning); --difficulty-surface: var(--ds-warning-subtle);
+}
+.training-page .training-difficulty[data-difficulty="困难"] {
+  --difficulty-ink: var(--ds-error); --difficulty-surface: var(--ds-error-subtle);
+}
+.training-page .training-difficulty {
+  color: var(--difficulty-ink, var(--ds-text-secondary));
+  background: var(--difficulty-surface, var(--ds-surface-subtle));
+  border-color: color-mix(in srgb, var(--difficulty-ink, var(--ds-border)) 18%, transparent);
+}
+:is(.dark, [data-theme="dark"]) .training-page,
+.training-page:is(.dark, [data-theme="dark"]) {
+  --ds-background: #19191f; --ds-surface: #22222a; --ds-surface-subtle: #2b2b35;
+  --ds-text-primary: #f0eff5; --ds-text-secondary: #bcbac9; --ds-text-muted: #a4a1b5;
+  --ds-border: #3c3b48; --ds-border-strong: #666276;
+  --ds-primary: #b5a6ff; --ds-primary-subtle: #302b49; --ds-text-on-primary: #201938;
+  --ds-primary-hover: #c6baff; --ds-primary-pressed: #a08fe9;
+  --ds-success: #95d4b2; --ds-success-subtle: #233b30;
+  --ds-warning: #e8c184; --ds-warning-subtle: #3c3223;
+  --ds-error: #f0a6ac; --ds-error-subtle: #422b30;
+}
+.ds-v1 .home-mode-interactive {
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 220ms cubic-bezier(.2,.8,.2,1);
+}
+.ds-v1 .home-mode-interactive:focus-within {
+  background: color-mix(in srgb, var(--ds-primary-subtle) 55%, var(--ds-surface));
+  border-color: color-mix(in srgb, var(--ds-primary) 45%, var(--ds-border));
+}
+@media (hover: hover) and (pointer: fine) {
+  .ds-v1 .home-mode-interactive:hover {
+    background: color-mix(in srgb, var(--ds-primary-subtle) 65%, var(--ds-surface));
+    border-color: color-mix(in srgb, var(--ds-primary) 45%, var(--ds-border));
+    box-shadow: 0 4px 14px rgb(86 69 212 / 7%);
+    transform: translateY(-2px);
+  }
+}
+.ds-v1 .home-mode-interactive button:not(:disabled) {
+  transition: background-color 150ms ease, color 150ms ease, transform 220ms cubic-bezier(.2,.8,.2,1);
+}
+.ds-v1 .home-mode-interactive button:not(:disabled):active {
+  transform: translateY(2px) scale(.94);
+  transition-duration: 0ms;
+}
+.ds-v1 .home-mode-interactive:has(button:not(:disabled):active) {
+  transform: translateY(2px) scale(.985);
+  transition-duration: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-v1 .home-mode-interactive,
+  .ds-v1 .home-mode-interactive button:not(:disabled) { transition: none; }
+  .ds-v1 .home-mode-interactive:hover,
+  .ds-v1 .home-mode-interactive:has(button:not(:disabled):active),
+  .ds-v1 .home-mode-interactive button:not(:disabled):active { transform: none; }
+}
 .ds-choice { border: 1px solid var(--ds-border); border-radius: var(--ds-radius-card); background: var(--ds-surface); }
 .ds-choice:hover { border-color: var(--ds-border-strong); }
 .ds-choice[aria-pressed="true"] { border-color: var(--ds-primary); background: var(--ds-primary-subtle); }

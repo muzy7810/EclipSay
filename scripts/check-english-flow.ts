@@ -9,18 +9,21 @@ const generated: GeneratedQuestion = {
   question: "Network Effect",
   generationSource: "local-pool",
 };
-const session = createSession("concept", generated);
+const session = createSession("concept", generated, "en");
 session.turns[0].answer = "A network effect means a service becomes more useful as more people use it.";
 
 assert.equal(session.language, "en");
 assert.equal(session.turns[0].question, "Network Effect");
 assert.equal(session.turns[0].answer, "A network effect means a service becomes more useful as more people use it.");
 
-const followUp = createFollowUp(session);
+assert.equal(session.followUpCount, 0, "Concept explanation is a single-turn mode");
+const interview = createSession("defense", undefined, "en");
+interview.turns[0].answer = "I helped my team resolve a scheduling disagreement in a university project.";
+const followUp = createFollowUp(interview);
 assert.match(followUp, /^[A-Za-z]/, "English training should produce an English fallback follow-up");
-session.turns.push({ question: followUp, answer: "A messaging app is more valuable when more of my contacts join." });
-assert.equal(session.turns[1].question, followUp);
-assert.equal(session.turns[1].answer, "A messaging app is more valuable when more of my contacts join.");
+interview.turns.push({ question: followUp, answer: "I proposed a smaller first version and confirmed a realistic deadline." });
+assert.equal(interview.turns[1].question, followUp);
+assert.equal(interview.turns[1].answer, "I proposed a smaller first version and confirmed a realistic deadline.");
 
 const feedbackUi = getUi("zh");
 const scoringNames = getScoringNames("concept", "zh");
