@@ -1,8 +1,18 @@
 # EclipSay 当前交接状态
 
+## 最新维护状态（2026-10-19）
+
+- 正式入口：https://eclipsay.zaneclipse.com 。本次从当前电脑检查 `/`、`/practice`、`/feedback`、`/ielts/setup`、`/ielts/practice`、`/ielts/result`，均 HTTP 200。
+- 已同步 GitHub main 的 README 更新（1ec8730），并将本地保留的正式上线记录纳入本次维护；下方早期“仅本地”“未部署”等描述为历史记录，以后续正式发布记录为准。
+- 类型检查初次发现 Next/Vinext 生成路由类型混用；运行 `node node_modules/next/dist/bin/next typegen` 后，`tsc --noEmit` 通过。仅更新被忽略的本地生成文件。
+- 评分结构校验通过；训练生命周期回归 37 项通过（模拟浏览器和服务）。本次未更改业务代码，未重跑真实付费服务或完成手机麦克风验收。
+- GitHub 当前无开放 Issue/PR，未配置 Actions 工作流；这些本地检查不能写成 GitHub CI 已通过。
+
+以下为历史开发及发布记录。
+
 录音等待最新优化：IELTS 转写与发音评测并行，文字先显示可核对；发音完成前阻止确认以保留结果。长录音最多三段并行，保留全部音频和原始数据。合成音频实测：22.115s 的文字从约8.3s提前至约0.8s；120s 总分析约34.9s→14.8s，文字约2s返回。不是真人端到端时延承诺，详见 RECORDING_LATENCY.md。普通模式同时修复 retryable:false 的5xx被重复重试的问题。
 
-更新时间：2026-10-15。本文优先于 README、GPT_HANDOFF 中的历史进度。
+早期开发记录时间：2026-10-15。最新维护与发布状态以本文开头及末尾记录为准。
 
 ## 工作区与边界
 
@@ -100,3 +110,12 @@ IELTS 结果页本轮 TypeScript/build/文件 lint 通过；评分、缓存、�
 - 当前代码标准 Next build 通过；发现并修复 Request.url 内部地址导致合法同源请求 403 的兼容性问题，保持跨站拒绝且不信任可伪造的转发头。
 - 标准 Next HTTP 18 项、15 个新增来源案例（对抗共16组）、TypeScript、修改文件 lint、vinext build、Workers 三组预检均通过。本轮未调用真实付费服务，未做手机实测。
 - 下一步：形成明确待发布提交，按验收报告清单准备隔离 EdgeOne HTTPS 预览、核对 Node/环境/访问保护，之后手机验收。未合并或部署，不能直接公开发布。详见 MINIMAL_RELEASE_ACCEPTANCE.md 最后两节。
+
+## 2026-10-16 正式站已更新
+
+- 按用户明确要求，停止新预览域名方案，直接发布现有正式站 https://eclipsay.zaneclipse.com 。
+- GitHub main 已快进到 c75e1d9；EdgeOne 生产部署 dpvxspjrzm0x 成功，旧生产 dpiysxeo1c35 保留用于回滚。
+- 发音开关已对生产与预览生效，密钥未改。正式站合成英文音频的 ASR、SOE、普通评分、IELTS评分均200；六个页面及同源/跨站保护检查正常。
+- 正式浏览器：首页→IELTS设置→Part2题目/准备倒计时成功，已退出准备；不再依赖临时链接。
+- 新增正式API边缘限流：按客户端IP，10秒超过10次，拦截30秒，/api/*。这是基础保护，不是跨IP费用硬上限。
+- 真人手机录音/权限/断网/锁屏验收仍未完成；已上线不等于所有场景零问题。完整事实及证据见MINIMAL_RELEASE_ACCEPTANCE.md最后一节。
