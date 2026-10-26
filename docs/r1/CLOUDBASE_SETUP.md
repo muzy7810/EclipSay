@@ -1,55 +1,63 @@
-# 国内服务接入与人工操作清单
+# 国内服务接入与环境验收
 
-日期：2026-10-26。用户已明确要求使用中国国内服务。本项目选择腾讯云 CloudBase 国内地域提供数据库和身份认证，现有 EdgeOne 继续承载网站。本轮仍处理 G0 环境条件，不提前声称 G1 功能完成。
+更新：2026-10-26。用户要求使用国内服务，选择腾讯云 CloudBase 上海 PG 模式提供身份和数据库，现有 EdgeOne 网站保持原部署。当前范围仍是 G0，不开发 G1 产品账号。
 
-用户已提供新建的测试环境ID：`fresh-bird-d9gul4kvh7a8b733f`，项目配置固定为上海`ap-shanghai`。这是本项目唯一允许后续自动配置的云端目标；运行状态、套餐、PG模式和认证仍以实际查询为准。原设备授权已超时，正在通过本机回调重新授权。
+## 已完成与实际证据
 
-## 已自动完成
+- 用户已完成腾讯云登录、官方开发工具授权、免费环境开通及新一次授权。没有待处理的登录步骤。
+- 唯一授权测试环境：`fresh-bird-d9gul4kvh7a8b733f`，上海 `ap-shanghai`，状态 NORMAL，实际 PostgreSQL 17.11。
+- 套餐 `baas_trial`，到期时间北京时间 2027-04-26 23:59:59；自动续费和超量使用均关闭。体验额度与有效期不是永久免费承诺，没有升级或新增付费购买。
+- 真实只读 SQL 成功；`auth`、`auth.users`、`auth.uid()` 存在。没有创建业务表或使用生产数据。
+- 用户名密码和邮箱登录开启，匿名和手机号短信关闭。通过官方 ModifyProvider 为 email 身份源开启平台邮件代发，然后重新查询 GetProviders 和登录配置，均确认生效。单独设置 EmailLogin=true 曾返回成功但读回仍为 false，不能只凭更新接口成功验收。
+- 本地 PostgreSQL 16 真实运行，独立容器/数据卷/内部网络，只监听127.0.0.1:56322；7项检查包含正确TCP密码接受、错误密码拒绝和事务读写回滚。它不是CloudBase Auth模拟器。
+- Supabase临时依赖与准备文件已撤回，没有开通Supabase云服务或启动其容器。
 
-- Supabase 临时准备文件与依赖变更已撤回，没有开通 Supabase 云服务、没有启动其容器。
-- 腾讯云官方CloudBase CLI 3.8.9已固定为项目开发依赖，同时本任务的独立工具目录可用于首次授权；没有安装全局工具。
-- 已启动官方设备授权流程；是否真正登录以 CLI 返回成功及环境查询通过为准，不能只以浏览器已登录判断。
-- 提供独立本地 PostgreSQL Compose 配置，固定官方镜像摘要、只监听127.0.0.1:56322、独立数据卷及内部网络。使用随机生成的本地测试密码，不含生产秘密值。
+## 本次免费环境的域名限制与接入决定
 
-## 需要用户亲自完成的云端步骤
+本账号给localhost和127.0.0.1添加安全域名均被供应商拒绝：OperationDenied.FreePackageDenied。没有新增域名，也没有升级套餐。不把这次实测结果泛化为所有账号的免费套餐能力。
 
-1. 登录腾讯云现有账号，并在官方 CLI 授权页确认授权；如首次使用，按页面完成云开发服务开通和权限确认。
-2. 在 CloudBase 创建独立测试环境。当前实际购买页可选：上海、PostgreSQL、免费体验6个月、总价0元。
-3. 免费体验版要求兑换码：按购买页“关注公众号”指引，在官方公众号回复“领取兑换码”，把获得的码填回页面。这是用户微信账号操作，智能体不能代替。
-4. 环境名称建议 `eclipsay-r1-test`。保留免费体验版，不开启付费按量、自动续费或套餐升级。若实际总价不是0元，先记录页面价格并由用户决定预算。
-5. 创建完成后提供环境ID（EnvId）。环境ID不是密码；不要把账号永久密钥发到聊天。
+采用官方支持的服务端HTTP API接入：浏览器调用同源Next API，由服务器调用CloudBase。安全域名是浏览器跨域访问白名单，服务端调用不伪造Origin/Referer。实测/auth/v1/signin对随机不存在的用户名返回HTTP 400 / INVALID_USERNAME_OR_PASSWORD，没有颁发令牌，证明当前环境的认证接口可从服务端访问。此结果仅证明通路和无效凭据拒绝，不能证明有效登录、邮件投递、所有受保护接口或完整产品集成通过。
 
-仅新建环境可选择 PG 模式，现有传统模式环境不能原地升级。不要为了省步骤覆盖或删除其他项目环境。
+G1必须使用供应商认证协议、受保护的服务端会话、当前用户令牌和所有权检查；不得把CLI管理凭据或service_role暴露给浏览器，也不得仅凭用户提交的userId读写数据。若G1实测发现其他套餐限制，记录具体失败后再决定，不预先购买升级。
 
-## 获得授权和环境后的自动工作
+## 可重复检查
 
-智能体负责核查：EnvId与地域、PostgreSQL模式、运行状态、实际套餐与用量、数据库只读探测、认证登录方式及恢复能力、安全来源和测试数据隔离。只对确认属于EclipSay的测试环境配置，不更改其他项目。
-
-用户名密码、邮箱验证码、邮箱恢复能力需要按PG环境的实际认证接口验证，不能把旧版CloudBase v1/v2登录配置直接当作PG模式已启用。未验证前不能将云端身份服务记为PASS。
-
-涉及新购买、付费短信、套餐升级、权限扩大或生产环境变更时，先给出具体动作与费用/影响；其他已授权的测试环境配置自主完成。
-
-## 本地数据库
+要求Node >=22.13.0、Git；本地数据库另需Docker Desktop。官方CloudBase CLI 3.8.9已固定在开发依赖中，没有全局安装。
 
 ```sh
+npm ci --no-audit --no-fund
 npm run env:local:init
 npm run env:local:up
 npm run env:local:check
+npm run env:cloud:check
 ```
 
-停止仅本项目服务且保留数据：`npm run env:local:stop`。
+云检查需要本机已有有效官方CLI授权；过期时运行官方登录流程，由用户完成账号授权。脚本只查询固定测试目标、执行固定只读SQL，并发送一次随机无效凭据请求；不创建账号、不发送邮件、不更改云配置。报告只写允许列出的非秘密字段，原始认证/身份源输出不落盘、不转发。
 
-本地配置位于被忽略的 `artifacts/local-env/postgres.env`。没有数据库清空命令；不要通过删除配置文件来重置运行中的密码。该PostgreSQL是真实数据库，但不是CloudBase身份服务的模拟器，也不代表云端接入通过。
+证据：artifacts/g0-environment/local-database.json和cloudbase.json；Git忽略这些运行记录。云报告包含提交及工作区状态，最终交付需在干净提交重新运行。本地密码位于忽略目录artifacts/local-env/postgres.env，不要展示或归档。
 
-检查还会拒绝远程Docker端点，核实网络和数据卷的项目归属，并用保存的密码通过TCP执行真实事务；同时验证错误密码被拒绝。已有数据卷而配置丢失时会停止，不生成替换密码。
+停止本项目服务且保留数据：`npm run env:local:stop`。没有清空数据命令。脚本拒绝远程Docker端点，核实容器、数据卷和内部网络归属；配置丢失但已有数据卷时停止，不生成替换密码。
 
-基础离线验收仍使用 `npm run check:baseline`，与真实环境检查分开，禁止给它传入云端秘密配置。
+本地PG16与云PG17存在版本差异，后续迁移和RLS必须在实际云测试库验证，不能用本地通过替代。本轮预下载的PG17镜像未替换现有实例或数据卷。
 
-## 官方来源
+离线工程回归使用`npm run check:baseline`，不需要云授权，也不接触模型/语音服务。真实环境检查不加入无凭据的GitHub CI。
 
-- 环境创建与PG模式：https://docs.cloudbase.net/quick-start/create-env
-- CLI登录与国内站：https://docs.cloudbase.net/cli-v1/install
-- 身份认证：https://cloudbase.cloud.tencent.com/products/auth
-- 免费环境及资源点：https://cloudbase.cloud.tencent.com/pricing
+## 下一阶段验收边界
 
-实际账号资格、套餐价格和开通步骤以当前已登录控制台为准。本文件不保存兑换码、设备授权码、登录令牌或永久密钥。
+G0的身份配置与数据库环境已就绪。以下属于尚未开发的G1：真实用户注册/登录/退出/刷新/过期、邮件实际收件、账号恢复、两账号隔离、业务迁移及云端RLS、共享配额、备份恢复。不得将G0配置通过写成这些功能已实现。
+
+目前没有必须由用户亲手完成的步骤。G1如需验证邮件实际收件，再集中提供明确操作；未经授权不向真实邮箱发送测试邮件。费用、权限扩大和生产发布仍需相应授权。
+
+## 官方依据
+
+- [创建环境与PG模式](https://docs.cloudbase.net/quick-start/create-env)
+- [PG身份与权限机制](https://docs.cloudbase.net/authentication-v2/auth/auth-pg)
+- [服务端HTTP API](https://docs.cloudbase.net/quick-start/http-api/introduce)
+- [HTTP登录接口](https://docs.cloudbase.net/http-api/auth/auth-sign-in)
+- [安全域名的CORS含义](https://docs.cloudbase.net/ai/cloudbase-ai-toolkit/mcp-tools)
+- [邮箱平台代发配置](https://docs.cloudbase.net/authentication-v2/method/email-login)
+- [修改身份源API](https://cloud.tencent.com/document/api/876/129350)
+- [EmailProviderConfig.On=TRUE的含义](https://cloud.tencent.com/document/api/876/34822)
+- [套餐与资源点](https://cloudbase.cloud.tencent.com/pricing)
+
+实际套餐和配额以当前环境为准。本文件不保存兑换码、设备授权码、登录令牌、SMTP密码或账号永久密钥。

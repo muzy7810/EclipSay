@@ -16,6 +16,7 @@
     "env:local:up": "node scripts/local-database.mjs up",
     "env:local:check": "node scripts/local-database.mjs check",
     "env:local:stop": "node scripts/local-database.mjs stop",
+    "env:cloud:check": "node scripts/check-cloudbase-environment.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

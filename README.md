@@ -135,6 +135,8 @@ npm run check:baseline
 
 GitHub Actions 工作流已准备，是否在远端运行以实际 Actions 记录为准。本地通过不代表云端 CI、生产部署或真实手机录音已通过。
 
+G0补齐结果：上海CloudBase独立PG测试环境已授权，云环境5项、本地PostgreSQL 7项检查通过，GitHub Actions已实际通过。重复云环境核验用 `npm run env:cloud:check`，需要有效CLI授权；详细依据和免费环境限制见下方接入说明。当前仍未实现产品账号或训练历史。
+
 - [G0 运行、环境清单和验证边界](docs/r1/BASELINE.md)
 - [R1 产品、数据与接口契约](docs/r1/CONTRACTS.md)
 - [阶段任务与当前阻塞](docs/r1/TASKS.md)
