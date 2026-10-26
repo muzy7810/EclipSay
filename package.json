@@ -12,6 +12,10 @@
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "check:baseline": "node scripts/check-baseline.mjs",
+    "env:local:init": "node scripts/local-database.mjs init",
+    "env:local:up": "node scripts/local-database.mjs up",
+    "env:local:check": "node scripts/local-database.mjs check",
+    "env:local:stop": "node scripts/local-database.mjs stop",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -41,6 +45,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@cloudbase/cli": "3.8.9",
     "@cloudflare/vite-plugin": "1.37.1",
     "@cloudflare/workers-types": "4.20260515.1",
     "@tailwindcss/postcss": "4.2.1",

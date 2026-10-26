@@ -139,6 +139,7 @@ GitHub Actions 工作流已准备，是否在远端运行以实际 Actions 记�
 - [R1 产品、数据与接口契约](docs/r1/CONTRACTS.md)
 - [阶段任务与当前阻塞](docs/r1/TASKS.md)
 - [完整规划](docs/r1/PLAN.md)
+- [国内CloudBase接入与本地数据库](docs/r1/CLOUDBASE_SETUP.md)
 
 ## 数据与隐私
 

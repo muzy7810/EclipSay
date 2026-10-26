@@ -1,0 +1,31 @@
+name: eclipsay-r1-local
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    container_name: eclipsay-r1-local-db
+    environment:
+      POSTGRES_DB: eclipsay_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ECLIPSAY_LOCAL_DB_PASSWORD:?Run npm run env:local:init first}
+    ports:
+      - '127.0.0.1:56322:5432'
+    volumes:
+      - eclipsay-r1-local-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d eclipsay_dev']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    labels:
+      com.eclipsay.purpose: r1-test-only
+    networks:
+      - local-test
+
+volumes:
+  eclipsay-r1-local-data:
+    name: eclipsay-r1-local-data
+
+networks:
+  local-test:
+    internal: true
