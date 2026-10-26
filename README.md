@@ -122,6 +122,27 @@ node scripts/check-release-adversarial.mjs
 
 `dev/build` 通过 `scripts/run-framework.mjs` 选择执行配置；干净克隆默认 portable，使用 Vinext。构建后的本地 Workers 预览可运行 `npm start`，默认读取 `dist/server/wrangler.json`。标准 Next 与实际托管平台的部署配置需分别核对；本地构建成功不能替代线上验收。部分检查脚本需要运行中的服务或真实凭据，执行前请阅读脚本要求。
 
+## R1 开发基线
+
+后续迭代从独立干净工作副本运行，要求 Node.js `>=22.13.0`、npm 和 Git：
+
+```bash
+npm ci --no-audit --no-fund
+npm run check:baseline
+```
+
+该入口执行类型、lint、现有训练回归、两套构建及本地 HTTP 检查共 17 项，结果写入被忽略的 `artifacts/g0/`。它拒绝带有效本地环境文件的工作副本，过滤服务凭据并限制 Node 网络到回环地址；不会调用真实模型或语音服务。已有配置应保留在原工作区，使用独立副本执行检查。
+
+GitHub Actions 工作流已准备，是否在远端运行以实际 Actions 记录为准。本地通过不代表云端 CI、生产部署或真实手机录音已通过。
+
+G0补齐结果：上海CloudBase独立PG测试环境已授权，云环境5项、本地PostgreSQL 7项检查通过，GitHub Actions已实际通过。重复云环境核验用 `npm run env:cloud:check`，需要有效CLI授权；详细依据和免费环境限制见下方接入说明。当前仍未实现产品账号或训练历史。
+
+- [G0 运行、环境清单和验证边界](docs/r1/BASELINE.md)
+- [R1 产品、数据与接口契约](docs/r1/CONTRACTS.md)
+- [阶段任务与当前阻塞](docs/r1/TASKS.md)
+- [完整规划](docs/r1/PLAN.md)
+- [国内CloudBase接入与本地数据库](docs/r1/CLOUDBASE_SETUP.md)
+
 ## 数据与隐私
 
 录音首先保存在浏览器内存，识别时经服务端转交腾讯云；IELTS 发音评测也会传送音频。题目、回答及相关评测数据按接口职责发往 DeepSeek 生成反馈。

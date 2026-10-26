@@ -1,0 +1,73 @@
+# R1 产品路径、数据与接口契约
+
+版本：2026-10-26 / G0。本文为 G1–G5 的实现契约，当前不代表接口或数据表已经实现。服务提供方在真实环境确认后选择；关系及所有权约束先固定。
+
+## 必须保留的用户路径
+
+- 游客：模式与语言 → 现有练习 → 反馈 → 同题重练；浏览器临时记录保持现有语义。
+- 账号：登录/恢复 → 训练 → 每轮确认并保存 → 评分 → 历史详情 → 重练。
+- 个性化面试：登录 → 输入/上传简历 → 核对并确认档案 → 可选岗位描述 → 面试 → 复盘。
+- 成长：历史详情 → 针对性建议 → 同题重练 → 同模式同标准对照。
+- 训练榜：登录 → 主动加入 → 有效训练 → 每周天数与并列位置 → 可退出。
+
+## 数据关系与字段
+
+所有 ID 使用不可猜测的标识；是否有权限始终由服务端验证，不能靠 ID 难猜。
+
+| 对象 | 必需字段 | 约束 |
+|---|---|---|
+| profile | authUserId, displayName, leaderboardOptIn, createdAt | authUserId 唯一；默认不参与榜单 |
+| trainingProfile | id, ownerId, version, status, education, experiences, skills, sources, createdAt, updatedAt | status=draft/confirmed；更新用预期版本防止覆盖 |
+| sourceFragment | id, profileId, text, sourceKind | sourceKind=uploaded/pasted/user_edited；不保留无关联系方式 |
+| session | id, ownerId, mode, trainingLanguage, difficulty, status, version, startedAt, completedAt, retryOfSessionId, backgroundSnapshot | mode 沿用 impromptu/concept/defense/speech/ielts；status=in_progress/completed；删除采用真实删除或不可读墓碑且清理派生数据 |
+| turn | id, sessionId, turnIndex, question, confirmedAnswer, questionSource, evidenceRefs, deliveryObservation | (sessionId,turnIndex) 唯一；关联档案和对话来源 |
+| evaluation | id, sessionId, status, rubricVersion, promptVersion, modelVersion, result, errorCode, updatedAt | pending/succeeded/failed；成功只读缓存，显式重评才创建新版本 |
+| operation | id, ownerId, sessionId, kind, idempotencyKey, state, reservedAt, settledAt | 请求摘要绑定幂等键；相同键不同内容返回冲突；并发只能预留一次额度 |
+| productEvent | id, userId, sessionId, kind, occurredAt, isTest | id 唯一；不含简历/回答全文或录音 |
+
+不得接收客户端提供的 ownerId 作为可信身份。历史背景以当次确认的最小快照为准。删除档案可以选择同时删除相关历史；保留历史时明确其快照仍存在。
+
+时间保存为 UTC，展示及每周榜聚合使用 Asia/Shanghai。评分的模式、量纲和标准版本显式保存；没有评分用 null/状态表达，不生成零分占位。
+
+## 新接口约定
+
+现有 `/api/question`、`/api/follow-up`、`/api/scoring`、`/api/ielts/score` 的请求响应兼容性保留。以下新增接口由后续阶段实现，不为 G0 添加空壳成功接口。
+
+| 方法与路径 | 输入/输出 | 主要约束 |
+|---|---|---|
+| GET /api/me | 当前 profile | 未登录 401；不从客户端任意指定用户 |
+| PATCH /api/me | displayName, leaderboardOptIn | 字段白名单及长度校验 |
+| POST /api/training-sessions | mode, language, difficulty, confirmedProfileId?, jobDescription?, retryOfSessionId? | 背景/重练来源必须属于当前用户；返回 session 与 version |
+| GET /api/training-sessions | cursor?, limit?, mode? | 当前用户范围；limit 默认20、最大50；稳定游标排序 |
+| GET /api/training-sessions/:id | 会话、轮次、评分状态及成功结果 | 不存在与他人资源统一返回404 |
+| PUT /api/training-sessions/:id/turns/:index | questionToken/题目来源, confirmedAnswer, deliveryObservation?, expectedVersion | 校验实际轮次、题目关联和乐观锁；不是客户端任意声明评分证据 |
+| POST /api/training-sessions/:id/complete | expectedVersion | 必需轮次已完成；与评分成功分开 |
+| POST /api/training-sessions/:id/evaluation | 已保存会话，由服务端读取材料 | 并发幂等；200缓存成功/202处理中；失败允许明确重试 |
+| DELETE /api/training-sessions/:id | 无正文 | 同属主重复删除幂等；清理轮次、结果、事件关联及榜单缓存 |
+| POST /api/training-profiles/parse | PDF/DOCX文件或粘贴文本 | 文件5MB、PDF20页、文本20000字符；无支持内容明确失败 |
+| PUT /api/training-profiles/:id | 核对后的档案、expectedVersion、confirm | 确认前不能用于个性化面试 |
+| DELETE /api/training-profiles/:id | deleteRelatedHistory布尔值 | 删除行为显式，历史保留范围明确 |
+| GET /api/progress | 当前用户聚合 | 不混合普通分与 IELTS；数据不足显示空状态 |
+| GET /api/leaderboard?week=YYYY-MM-DD | 公开昵称、有效天数、并列名次及本人位置 | 只公开参与者；排除测试账号；周一日期明确校验 |
+
+登录、回调、退出及恢复路径使用最终选定成熟身份服务的协议，不在未确认服务时杜撰认证协议。
+
+## 共通请求和失败契约
+
+- 新写接口要求可信登录、同源校验、服务端权限和输入限制；客户端无法覆盖校验。
+- 写入训练、轮次与模型任务接受 `Idempotency-Key`。同一键同一请求返回已有结果；同一键不同请求返回409。
+- 普通写入返回 `{data, requestId}`；错误返回 `{error:{code,message,retryable}, requestId}`。不输出原始供应商错误、秘密值或用户材料。
+- 状态码：400无效输入，401未登录，403非法来源，404资源不可见，409版本/幂等冲突，413超限，415不支持格式，422无法解析，429配额不足，502上游失败，503服务未配置。
+- 后台评分 pending 超过执行期限要转入可恢复的 failed，不永久旋转；已经保存的回答不丢失。
+- 用户动作与付费操作分离。幂等只保证本系统避免重复发起，不能承诺供应商在网络中断后绝不计费；未知调用结果需记录，不能无限自动重试。
+- 模型材料必须区分简历事实、岗位要求和用户回答；输出只引用存在的来源 ID。G3 才实现和评测。
+
+## 事件和统计
+
+事件限定：session_started、answer_confirmed、session_completed、evaluation_succeeded、evaluation_failed、retry_started、profile_confirmed、leaderboard_joined、leaderboard_left。
+
+完成率按开始训练的同批会话统计；评分成功率按唯一评分任务统计；7日再次训练率只纳入已拥有完整观察窗口的账号。训练榜按服务端完成且评分合法生成的训练计算每日一次，每周0–7天，同天数同名次。IELTS 无发音总分但文本反馈有效可计入，不写假综合分。
+
+## 决策边界
+
+G0 固定业务契约及测试要求。G1 允许根据实际授权的数据库、身份服务选择适配器及表名；不得自行付费、把 Cloudflare 示例直接当 EdgeOne 已有服务、用测试用户替代真实认证，或改变数据公开范围。契约修订须记录原因并更新受影响验收用例。
