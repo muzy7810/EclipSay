@@ -19,6 +19,8 @@
     "env:cloud:check": "node scripts/check-cloudbase-environment.mjs",
     "check:auth": "node scripts/check-auth-foundation.mjs",
     "check:auth:live": "node scripts/check-auth-live.mjs",
+    "env:auth:prepare": "node scripts/prepare-auth-environment.mjs",
+    "dev:account": "node scripts/run-account-preview.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

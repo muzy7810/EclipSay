@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { AuthError, getCurrentUser, signInWithPassword } from "@/lib/server/auth/cloudbase";
-import { authFailure, authResponse, readAuthJson, sessionCookie } from "@/lib/server/auth/http";
+import { AuthError, signInWithPassword } from "@/lib/server/auth/cloudbase";
+import { authFailure, authResponse, clearAuthCookie, readAuthJson } from "@/lib/server/auth/http";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
+import { authenticationEpoch, createStoredSession } from "@/lib/server/auth/session-store";
+import { captchaCredentials } from "@/lib/server/auth/verification";
 
 export async function POST(request: Request) {
   try {
@@ -14,11 +16,13 @@ export async function POST(request: Request) {
     if (enforceRateLimit(request, { scope: "auth-sign-in", limit: 10 })) {
       throw new AuthError(429, "AUTH_RETRY_LATER", "登录尝试较多，请稍后重试。", true);
     }
-    const deviceId = randomUUID();
-    const result = await signInWithPassword({ username: data.username.trim(), password: data.password, deviceId });
-    // User identity comes from the protected provider endpoint, never the form or JWT decoding.
-    const user = await getCurrentUser(result.accessToken, deviceId);
-    const cookie = sessionCookie(result.accessToken, deviceId, result.expiresIn);
-    return authResponse({ user, expiresAt: new Date(cookie.expiresAt).toISOString() }, 200, cookie.header);
+    const captcha = captchaCredentials(request);
+    const deviceId = captcha?.deviceId ?? randomUUID();
+    const generation = await authenticationEpoch();
+    const result = await signInWithPassword({ username: data.username.trim(), password: data.password, deviceId, captchaToken: captcha?.token });
+    const session = await createStoredSession(result, deviceId, generation);
+    const response = authResponse({ user: session.user, expiresAt: new Date(session.expiresAt).toISOString() }, 200, session.header);
+    response.headers.append("Set-Cookie", clearAuthCookie("captcha"));
+    return response;
   } catch (error) { return authFailure(error); }
 }

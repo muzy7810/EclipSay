@@ -2,6 +2,7 @@ const AUTHORIZED_ENV_ID = "fresh-bird-d9gul4kvh7a8b733f";
 const PROVIDER_TIMEOUT_MS = 10_000;
 const MAX_PROVIDER_BODY_BYTES = 64 * 1024;
 const MAX_ACCESS_TOKEN_LENGTH = 4096;
+const MAX_REFRESH_TOKEN_LENGTH = 128;
 
 export class AuthError extends Error {
   constructor(
@@ -19,20 +20,64 @@ export type SignInCredentials = {
   username: string;
   password: string;
   deviceId: string;
+  captchaToken?: string;
 };
 
 export type SignInResult = {
   accessToken: string;
   expiresIn: number;
+  refreshToken: string;
 };
 
 export type CurrentUser = {
   id: string;
   displayName: string;
+  email?: string;
+};
+
+export type EmailVerificationRequest = {
+  email: string;
+  purpose: "signup" | "recovery";
+  deviceId: string;
+  captchaToken?: string;
+};
+
+export type EmailVerificationResult = {
+  verificationId: string;
+  expiresIn: number;
+  isUser: boolean;
+};
+
+export type VerifiedEmailCode = {
+  verificationToken: string;
+  expiresIn: number;
+};
+
+export type EmailSignUpRequest = {
+  email: string;
+  password: string;
+  verificationToken: string;
+  deviceId: string;
+  username?: string;
+};
+
+export type EmailPasswordResetRequest = Omit<EmailSignUpRequest, "username">;
+
+export type CaptchaChallenge = {
+  imageData: string;
+  challengeToken: string;
+  expiresIn: number;
+};
+
+export type VerifiedCaptcha = {
+  captchaToken: string;
+  expiresIn: number;
 };
 
 type ProviderObject = Record<string, unknown>;
-type ProviderOperation = "sign-in" | "current-user" | "sign-out";
+type ProviderOperation = "sign-in" | "current-user" | "sign-out" | "send-email"
+  | "verify-email" | "sign-up" | "reset-password" | "captcha-create"
+  | "captcha-verify" | "refresh" | "revoke-all";
 
 function providerUrl(pathname: string): string {
   if (process.env.CLOUDBASE_ENV_ID?.trim() !== AUTHORIZED_ENV_ID) {
@@ -59,6 +104,30 @@ function isAccessToken(value: unknown): value is string {
     && value.length > 0
     && value.length <= MAX_ACCESS_TOKEN_LENGTH
     && /^[A-Za-z0-9\-._~+/]+=*$/.test(value);
+}
+
+function isOpaqueToken(value: unknown, maximum = MAX_ACCESS_TOKEN_LENGTH): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= maximum
+    && /^[A-Za-z0-9\-._~+/]+=*$/.test(value);
+}
+
+function requireOpaqueToken(value: string): string {
+  if (!isOpaqueToken(value)) {
+    throw new AuthError(400, "AUTH_INVALID_REQUEST", "验证请求无效，请重新开始验证。", false);
+  }
+  return value;
+}
+
+function isExpiry(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647;
+}
+
+function sessionFromProvider(body: ProviderObject): SignInResult {
+  if (body.token_type !== "Bearer" || !isAccessToken(body.access_token)
+    || !isOpaqueToken(body.refresh_token, MAX_REFRESH_TOKEN_LENGTH) || !isExpiry(body.expires_in)) {
+    throw invalidResponse();
+  }
+  return { accessToken: body.access_token, expiresIn: body.expires_in, refreshToken: body.refresh_token };
 }
 
 function safeDeviceId(value: string | undefined): string | undefined {
@@ -105,8 +174,30 @@ function mapProviderError(status: number, body: ProviderObject, operation: Provi
   const rawCode = typeof body.code === "string" ? body.code
     : typeof body.error === "string" ? body.error : "";
   const code = rawCode.toLowerCase();
-  if (status === 429 || ["captcha_required", "resource_exhausted", "invalid_status", "max_attempts_exceeded"].includes(code)) {
+  if (code === "captcha_required") {
+    return new AuthError(429, "AUTH_CAPTCHA_REQUIRED", "请先完成图片验证码。", true);
+  }
+  if (["invalid_captcha", "captcha_invalid", "captcha_expired", "captcha_used"].includes(code)
+    || (operation === "captcha-verify" && code === "invalid_argument")) {
+    return new AuthError(400, "AUTH_CAPTCHA_INVALID", "图片验证码错误或已过期，请重新验证。", false);
+  }
+  if (status === 429 || ["resource_exhausted", "invalid_status", "max_attempts_exceeded", "rate_limit_exceeded", "too_many_requests"].includes(code)) {
     return new AuthError(429, "AUTH_RETRY_LATER", "尝试次数过多或需要额外验证，请稍后重试。", true);
+  }
+  if (["verify-email", "sign-up", "reset-password"].includes(operation) && [
+    "invalid_verification_code", "verification_code_expired", "expired_verification_code",
+    "invalid_verification_token", "verification_expired", "code_expired", "invalid_argument",
+  ].includes(code)) {
+    return new AuthError(400, "AUTH_VERIFICATION_INVALID", "邮箱验证码错误、过期或已使用，请重新验证。", false);
+  }
+  if (operation === "sign-up" && ["already_exists", "username_already_exists", "email_already_exists", "failed_precondition"].includes(code)) {
+    return new AuthError(409, "AUTH_ACCOUNT_EXISTS", "此账号无法注册，请尝试登录或使用其他信息。", false);
+  }
+  if (["weak_password", "password_too_weak", "invalid_password"].includes(code) && operation !== "sign-in") {
+    return new AuthError(400, "AUTH_PASSWORD_INVALID", "密码不符合账号服务要求，请使用更复杂的密码。", false);
+  }
+  if (operation === "send-email" && ["user_not_found", "not_found"].includes(code)) {
+    return new AuthError(400, "AUTH_ACCOUNT_UNAVAILABLE", "当前账号无法进行此操作。", false);
   }
   if (operation === "sign-in" && (
     status === 401 || ["invalid_username_or_password", "invalid_credentials", "user_not_found"].includes(code)
@@ -116,10 +207,10 @@ function mapProviderError(status: number, body: ProviderObject, operation: Provi
   if (operation !== "sign-in" && (
     status === 401 || body.error_code === 16 || [
       "invalid_token", "token_invalid", "token_expired", "invalid_access_token",
-      "unauthenticated", "session_not_found", "user_not_found",
+      "unauthenticated", "session_not_found", "user_not_found", "invalid_grant", "invalid_refresh_token",
     ].includes(code)
   )) return authenticationRequired();
-  if (status === 403 || status === 501 || ["login_type_disabled", "unauthorized_client", "permission_denied"].includes(code)) {
+  if (status === 403 || status === 501 || ["login_type_disabled", "unauthorized_client", "permission_denied", "provider_not_enabled", "unimplemented"].includes(code)) {
     return new AuthError(503, "AUTH_NOT_CONFIGURED", "账号服务当前不可用，请联系维护者。", false);
   }
   return invalidResponse();
@@ -128,12 +219,13 @@ function mapProviderError(status: number, body: ProviderObject, operation: Provi
 async function providerRequest(
   pathname: string,
   operation: ProviderOperation,
-  options: { method: "GET" | "POST"; accessToken?: string; deviceId?: string; body?: ProviderObject },
+  options: { method: "GET" | "POST" | "DELETE"; accessToken?: string; deviceId?: string; captchaToken?: string; body?: ProviderObject },
 ): Promise<ProviderObject> {
   const url = providerUrl(pathname);
   const headers = new Headers({ Accept: "application/json" });
   const deviceId = safeDeviceId(options.deviceId);
   if (deviceId) headers.set("x-device-id", deviceId);
+  if (options.captchaToken !== undefined) headers.set("x-captcha-token", requireOpaqueToken(options.captchaToken));
   if (options.accessToken !== undefined) {
     if (!isAccessToken(options.accessToken)) throw authenticationRequired();
     headers.set("Authorization", `Bearer ${options.accessToken}`);
@@ -150,7 +242,7 @@ async function providerRequest(
       redirect: "error",
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
-    body = await readProviderObject(response, operation === "sign-out" && response.ok);
+    body = await readProviderObject(response, ["sign-out", "reset-password", "revoke-all"].includes(operation) && response.ok);
   } catch (error) {
     if (error instanceof AuthError) throw error;
     // Provider exceptions may contain response bodies, URLs, tokens or passwords.
@@ -167,15 +259,10 @@ export async function signInWithPassword(credentials: SignInCredentials): Promis
   const body = await providerRequest("/auth/v1/signin", "sign-in", {
     method: "POST",
     deviceId: credentials.deviceId,
+    captchaToken: credentials.captchaToken,
     body: { username: credentials.username, password: credentials.password },
   });
-  if (body.token_type !== "Bearer" || !isAccessToken(body.access_token)
-    || typeof body.expires_in !== "number" || !Number.isSafeInteger(body.expires_in)
-    || body.expires_in <= 0 || body.expires_in > 2_147_483_647) {
-    throw invalidResponse();
-  }
-  // This first slice intentionally neither persists nor uses refresh_token.
-  return { accessToken: body.access_token, expiresIn: body.expires_in };
+  return sessionFromProvider(body);
 }
 
 export async function getCurrentUser(accessToken: string, deviceId?: string): Promise<CurrentUser> {
@@ -188,11 +275,101 @@ export async function getCurrentUser(accessToken: string, deviceId?: string): Pr
     ? body.name.trim().slice(0, 128)
     : typeof body.username === "string" && body.username.trim()
       ? body.username.trim().slice(0, 128) : "EclipSay用户";
-  return { id: body.sub, displayName };
+  const email = typeof body.email === "string" && body.email.length <= 254
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) ? body.email : undefined;
+  return { id: body.sub, displayName, ...(email ? { email } : {}) };
 }
 
 export async function signOut(accessToken: string, deviceId?: string): Promise<void> {
   await providerRequest("/auth/v1/user/signout", "sign-out", {
     method: "POST", accessToken, deviceId, body: {},
+  });
+}
+
+export async function sendEmailVerification(request: EmailVerificationRequest): Promise<EmailVerificationResult> {
+  if (request.purpose !== "signup" && request.purpose !== "recovery") {
+    throw new AuthError(400, "AUTH_INVALID_REQUEST", "邮箱验证用途无效。", false);
+  }
+  const body = await providerRequest("/auth/v1/verification", "send-email", {
+    method: "POST", deviceId: request.deviceId, captchaToken: request.captchaToken,
+    body: {
+      email: request.email,
+      target: request.purpose === "signup" ? "ANY" : "USER",
+      usage: request.purpose === "signup" ? "email" : "recovery",
+    },
+  });
+  if (!isOpaqueToken(body.verification_id) || !isExpiry(body.expires_in)
+    || (body.is_user !== undefined && typeof body.is_user !== "boolean")) throw invalidResponse();
+  return { verificationId: body.verification_id, expiresIn: body.expires_in, isUser: body.is_user === true };
+}
+
+export async function verifyEmailCode(request: {
+  verificationId: string; code: string; deviceId: string;
+}): Promise<VerifiedEmailCode> {
+  const body = await providerRequest("/auth/v1/verification/verify", "verify-email", {
+    method: "POST", deviceId: request.deviceId,
+    body: { verification_id: requireOpaqueToken(request.verificationId), verification_code: request.code },
+  });
+  if (!isOpaqueToken(body.verification_token) || !isExpiry(body.expires_in)) throw invalidResponse();
+  return { verificationToken: body.verification_token, expiresIn: body.expires_in };
+}
+
+export async function signUpWithEmail(request: EmailSignUpRequest): Promise<SignInResult> {
+  const body = await providerRequest("/auth/v1/signup", "sign-up", {
+    method: "POST", deviceId: request.deviceId,
+    body: {
+      email: request.email, password: request.password,
+      verification_token: requireOpaqueToken(request.verificationToken),
+      ...(request.username === undefined ? {} : { username: request.username }),
+    },
+  });
+  return sessionFromProvider(body);
+}
+
+export async function resetPasswordWithEmail(request: EmailPasswordResetRequest): Promise<void> {
+  await providerRequest("/auth/v1/reset", "reset-password", {
+    method: "POST", deviceId: request.deviceId,
+    body: {
+      email: request.email, new_password: request.password,
+      verification_token: requireOpaqueToken(request.verificationToken),
+    },
+  });
+}
+
+export async function createCaptcha(deviceId: string): Promise<CaptchaChallenge> {
+  const body = await providerRequest("/auth/v1/captcha/data", "captcha-create", {
+    method: "POST", deviceId, body: {},
+  });
+  if (body.type !== "image" || typeof body.data !== "string"
+    || !/^data:image\/(?:gif|png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.data)
+    || !isOpaqueToken(body.token) || !isExpiry(body.expires_in)) throw invalidResponse();
+  return { imageData: body.data, challengeToken: body.token, expiresIn: body.expires_in };
+}
+
+export async function verifyCaptcha(request: {
+  challengeToken: string; key: string; deviceId: string;
+}): Promise<VerifiedCaptcha> {
+  const body = await providerRequest("/auth/v1/captcha/data/verify", "captcha-verify", {
+    method: "POST", deviceId: request.deviceId,
+    body: { token: requireOpaqueToken(request.challengeToken), key: request.key },
+  });
+  if (!isOpaqueToken(body.captcha_token) || !isExpiry(body.expires_in)) throw invalidResponse();
+  return { captchaToken: body.captcha_token, expiresIn: body.expires_in };
+}
+
+export async function refreshSession(request: {
+  refreshToken: string; deviceId: string;
+}): Promise<SignInResult> {
+  if (!isOpaqueToken(request.refreshToken, MAX_REFRESH_TOKEN_LENGTH)) throw authenticationRequired();
+  const body = await providerRequest("/auth/v1/token", "refresh", {
+    method: "POST", deviceId: request.deviceId,
+    body: { grant_type: "refresh_token", refresh_token: request.refreshToken },
+  });
+  return sessionFromProvider(body);
+}
+
+export async function revokeAllDevices(accessToken: string, deviceId?: string): Promise<void> {
+  await providerRequest("/auth/v1/user/revoke/all", "revoke-all", {
+    method: "DELETE", accessToken, deviceId,
   });
 }

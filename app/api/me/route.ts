@@ -1,11 +1,8 @@
-import { AuthError, getCurrentUser } from "@/lib/server/auth/cloudbase";
-import { authFailure, authResponse, readAuthSession } from "@/lib/server/auth/http";
+import { authFailure, authResponse } from "@/lib/server/auth/http";
+import { currentStoredUser } from "@/lib/server/auth/session-store";
 
 export async function GET(request: Request) {
   try {
-    const session = readAuthSession(request);
-    if (!session) throw new AuthError(401, "UNAUTHENTICATED", "请先登录。", false);
-    const user = await getCurrentUser(session.accessToken, session.deviceId);
-    return authResponse(user);
+    return authResponse(await currentStoredUser(request));
   } catch (error) { return authFailure(error); }
 }
