@@ -137,6 +137,8 @@ GitHub Actions 工作流已准备，是否在远端运行以实际 Actions 记�
 
 G0补齐结果：上海CloudBase独立PG测试环境已授权，云环境5项、本地PostgreSQL 7项检查通过，GitHub Actions已实际通过。重复云环境核验用 `npm run env:cloud:check`，需要有效CLI授权；详细依据和免费环境限制见下方接入说明。当前仍未实现产品账号或训练历史。
 
+G1第一部分提供登录、当前用户及退出的服务端接口，加密HttpOnly会话最长15分钟，并向CloudBase实时核验与撤销。账号界面、自助注册、刷新、恢复和业务数据仍待后续单元。运行方式及真实/模拟验收边界见 [认证最小通路](docs/r1/G1_AUTH_FOUNDATION.md)。
+
 - [G0 运行、环境清单和验证边界](docs/r1/BASELINE.md)
 - [R1 产品、数据与接口契约](docs/r1/CONTRACTS.md)
 - [阶段任务与当前阻塞](docs/r1/TASKS.md)
