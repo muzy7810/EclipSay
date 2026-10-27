@@ -27,9 +27,12 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check:baseline
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-auth-foundation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: baseline-${{ github.sha }}
-          path: artifacts/g0/
+          path: |
+            artifacts/g0/
+            artifacts/g1/auth-offline.json
           if-no-files-found: warn
