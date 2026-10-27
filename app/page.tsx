@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, AudioLines, BookOpenText, Briefcase, FileText, Globe2, Presentation } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AccountEntry } from "@/components/account-entry";
 import { usePracticeOperation } from "@/hooks/use-practice-operation";
 import { getModeCopy, getUi, type Language } from "@/lib/i18n";
 import {
@@ -164,6 +165,7 @@ export default function Home() {
             <span className="brand-mark">E</span>
             <span className="text-lg font-semibold tracking-tight text-foreground">{t.brandTitle}</span>
           </Link>
+          <AccountEntry />
         </header>
 
         <section className="mt-10 sm:mt-14">
