@@ -49,7 +49,7 @@ function assertIdentity(identity: DataIdentity) {
     if (role === "anon" || role === "service_role") throw unavailable();
   }
 }
-async function rpc(identity: DataIdentity, operation: "profile_ensure" | "profile_patch" | "get" | "list", parameters: ObjectValue) {
+async function rpc(identity: DataIdentity, operation: "profile_ensure" | "profile_patch" | "get" | "list" | "children" | "training_profile_create" | "training_profile_patch" | "training_profile_delete" | "source_fragment_create" | "source_fragment_delete", parameters: ObjectValue) {
   assertIdentity(identity);
   try {
     const response = await fetch(`https://${ENV_ID}.api.tcloudbasegateway.com/v1/rdb/rest/rpc/eclipsay_data_${operation}`, {
@@ -75,6 +75,7 @@ async function rpc(identity: DataIdentity, operation: "profile_ensure" | "profil
     const result: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (!isObject(result) || typeof result.status !== "string" || result.error || result.message || result.code) throw unavailable();
     if (result.status === "conflict") throw conflict();
+    if (result.status === "invalid") throw invalidRequest();
     if (result.status === "missing") throw new DataError(404, "DATA_NOT_FOUND", "未找到可访问的数据。", false);
     if (result.status !== "ok") throw unavailable();
     return result;
@@ -83,6 +84,99 @@ async function rpc(identity: DataIdentity, operation: "profile_ensure" | "profil
     // No provider bodies, SQL diagnostics, user materials or credentials leak.
     throw unavailable();
   }
+}
+
+export type DraftFields = { education?: unknown[]; experiences?: unknown[]; skills?: unknown[] };
+export type VersionInput = { expectedVersion: number };
+export type FragmentInput = VersionInput & { text: string; sourceKind: "uploaded" | "pasted" | "user_edited" };
+export type ParentResource = "training_profiles" | "training_sessions";
+
+function objectKeys(input: unknown, allowed: string[]): ObjectValue {
+  if (!isObject(input) || Object.keys(input).some((key) => !allowed.includes(key))) throw invalidRequest();
+  return input;
+}
+function expectedVersion(input: ObjectValue): number {
+  if (!positiveInteger(input.expectedVersion) || input.expectedVersion >= Number.MAX_SAFE_INTEGER) throw invalidRequest();
+  return input.expectedVersion;
+}
+function draftFields(input: unknown, patch: boolean): ObjectValue {
+  const fields = ["education", "experiences", "skills"];
+  const value = objectKeys(input, patch ? [...fields, "expectedVersion"] : fields);
+  if (patch && !fields.some((field) => Object.hasOwn(value, field))) throw invalidRequest();
+  for (const field of fields) {
+    if (!Object.hasOwn(value, field)) continue;
+    if (!Array.isArray(value[field]) || value[field].length > 100) throw invalidRequest();
+    try {
+      if (Buffer.byteLength(JSON.stringify(value[field]), "utf8") > (field === "skills" ? 64000 : 200000)) throw invalidRequest();
+    } catch { throw invalidRequest(); }
+  }
+  return value;
+}
+function draftRow(value: unknown, identity: DataIdentity, id?: string, version?: number): ResourceRow {
+  const row = resourceRow(value, identity, id);
+  if (row.status !== "draft" || !positiveInteger(row.version) || !timestamp(row.updated_at)
+    || (version !== undefined && row.version !== version)
+    || !Array.isArray(row.education) || !Array.isArray(row.experiences) || !Array.isArray(row.skills)) throw unavailable();
+  return row;
+}
+export async function createDraftProfile(identity: DataIdentity, input: DraftFields): Promise<ResourceRow> {
+  const value = draftFields(input, false);
+  return draftRow((await rpc(identity, "training_profile_create", {
+    p_education: value.education ?? [], p_experiences: value.experiences ?? [], p_skills: value.skills ?? [],
+  })).data, identity, undefined, 1);
+}
+export async function patchDraftProfile(identity: DataIdentity, id: string, input: DraftFields & VersionInput): Promise<ResourceRow> {
+  if (!uuid(id)) throw invalidRequest();
+  const value = draftFields(input, true), version = expectedVersion(value);
+  return draftRow((await rpc(identity, "training_profile_patch", {
+    p_id: id.toLowerCase(), p_expected_version: version,
+    p_education: value.education ?? null, p_experiences: value.experiences ?? null, p_skills: value.skills ?? null,
+  })).data, identity, id.toLowerCase(), version + 1);
+}
+export async function deleteDraftProfile(identity: DataIdentity, id: string, input: VersionInput): Promise<{ id: string }> {
+  if (!uuid(id)) throw invalidRequest();
+  const value = objectKeys(input, ["expectedVersion"]), version = expectedVersion(value);
+  const result = await rpc(identity, "training_profile_delete", { p_id: id.toLowerCase(), p_expected_version: version });
+  if (result.id !== id.toLowerCase()) throw unavailable();
+  return { id: id.toLowerCase() };
+}
+export async function createSourceFragment(identity: DataIdentity, profileId: string, input: FragmentInput): Promise<{ data: ResourceRow; parentVersion: number }> {
+  if (!uuid(profileId)) throw invalidRequest();
+  const value = objectKeys(input, ["expectedVersion", "text", "sourceKind"]), version = expectedVersion(value);
+  if (typeof value.text !== "string" || !value.text.trim() || Array.from(value.text).length > 20000 || value.text.includes("\0")
+    || typeof value.sourceKind !== "string" || !["uploaded", "pasted", "user_edited"].includes(value.sourceKind)) throw invalidRequest();
+  const result = await rpc(identity, "source_fragment_create", { p_profile_id: profileId.toLowerCase(),
+    p_expected_version: version, p_text: value.text, p_source_kind: value.sourceKind });
+  const row = resourceRow(result.data, identity);
+  if (row.profile_id !== profileId.toLowerCase() || row.text !== value.text || row.source_kind !== value.sourceKind || result.parent_version !== version + 1) throw unavailable();
+  return { data: row, parentVersion: result.parent_version as number };
+}
+export async function deleteSourceFragment(identity: DataIdentity, profileId: string, id: string, input: VersionInput): Promise<{ id: string; parentVersion: number }> {
+  if (!uuid(profileId) || !uuid(id)) throw invalidRequest();
+  const value = objectKeys(input, ["expectedVersion"]), version = expectedVersion(value);
+  const result = await rpc(identity, "source_fragment_delete", { p_profile_id: profileId.toLowerCase(), p_id: id.toLowerCase(), p_expected_version: version });
+  if (result.id !== id.toLowerCase() || result.parent_version !== version + 1) throw unavailable();
+  return { id: id.toLowerCase(), parentVersion: result.parent_version as number };
+}
+export async function listOwnedChildren(identity: DataIdentity, parentResource: ParentResource, parentId: string, name: DataResource,
+  options: ResourceCursor & { limit?: number } = {}): Promise<ResourceRow[]> {
+  const table = resource(name);
+  const allowed = parentResource === "training_profiles" ? ["source_fragments"]
+    : parentResource === "training_sessions" ? ["turns", "evaluations", "operations", "product_events"] : [];
+  if (!uuid(parentId) || !allowed.includes(table)) throw invalidRequest();
+  const value = objectKeys(options, ["limit", "beforeCreatedAt", "beforeId"]);
+  const limit = value.limit === undefined ? 20 : value.limit;
+  const beforeCreatedAt = value.beforeCreatedAt ?? null, beforeId = value.beforeId ?? null;
+  if (!positiveInteger(limit) || limit > 50 || ((beforeCreatedAt === null) !== (beforeId === null))
+    || (beforeCreatedAt !== null && (!timestamp(beforeCreatedAt) || !uuid(beforeId)))) throw invalidRequest();
+  const result = await rpc(identity, "children", { p_parent_resource: parentResource, p_parent_id: parentId.toLowerCase(), p_resource: table,
+    p_limit: limit, p_before_created_at: beforeCreatedAt, p_before_id: beforeId === null ? null : (beforeId as string).toLowerCase() });
+  if (!Array.isArray(result.items) || result.items.length > limit) throw unavailable();
+  return result.items.map((item) => {
+    const row = resourceRow(item, identity);
+    if (row[parentResource === "training_profiles" ? "profile_id" : "session_id"] !== parentId.toLowerCase()) throw unavailable();
+    return row;
+  });
 }
 function profile(value: unknown, ownerId: string): UserProfile {
   if (!isObject(value) || value.id !== ownerId || !displayName(value.displayName) || typeof value.leaderboardOptIn !== "boolean"
