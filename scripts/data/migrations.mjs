@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
+import { root, cloudSql, jsonScalar, scalar, sqlLiteral } from "./cloud.mjs";
+
+export const migrationId = "002_business_foundation";
+export function migrationSource() {
+  const sql = readFileSync(path.join(root, "infra/migrations/002_business_foundation.sql"), "utf8").replaceAll("\r\n", "\n");
+  return { id: migrationId, sql, sha256: createHash("sha256").update(sql).digest("hex") };
+}
+export function migrationTransaction(migration, attemptId = randomUUID()) {
+  assert.ok(migration.id === migrationId || /^g1_test_[a-f0-9]{16}$/.test(migration.id));
+  assert.match(migration.sha256, /^[a-f0-9]{64}$/);
+  assert.match(attemptId, /^[a-f0-9-]{36}$/);
+  assert.ok(!migration.sql.includes("$eclipsay_runner$") && Buffer.byteLength(migration.sql) < 220000);
+  return `BEGIN;
+SET LOCAL lock_timeout = '10s';
+SET LOCAL statement_timeout = '40s';
+SELECT pg_catalog.pg_advisory_xact_lock(812301, 2);
+CREATE SCHEMA IF NOT EXISTS eclipsay_migrations;
+REVOKE ALL ON SCHEMA eclipsay_migrations FROM PUBLIC, anon, authenticated;
+CREATE TABLE IF NOT EXISTS eclipsay_migrations.versions (
+  id text PRIMARY KEY, sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+  applied_by uuid NOT NULL,
+  applied_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE eclipsay_migrations.versions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE eclipsay_migrations.versions FROM PUBLIC, anon, authenticated;
+DO $eclipsay_runner$
+DECLARE previous_hash text;
+BEGIN
+  SELECT sha256 INTO previous_hash FROM eclipsay_migrations.versions WHERE id = ${sqlLiteral(migration.id)};
+  IF previous_hash IS NOT NULL AND previous_hash IS DISTINCT FROM ${sqlLiteral(migration.sha256)} THEN
+    RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH';
+  END IF;
+  IF previous_hash IS NULL THEN
+    IF ${sqlLiteral(migration.id)} = '002_business_foundation' AND to_regnamespace('eclipsay_data') IS NOT NULL THEN
+      RAISE EXCEPTION 'ECLIPSAY_UNMANAGED_DATA_SCHEMA';
+    END IF;
+    ${migration.sql}
+    INSERT INTO eclipsay_migrations.versions(id,sha256,applied_by) VALUES (${sqlLiteral(migration.id)},${sqlLiteral(migration.sha256)},${sqlLiteral(attemptId)}::uuid);
+  END IF;
+END;
+$eclipsay_runner$;
+COMMIT;`;
+}
+export function migrationState(id = migrationId) {
+  const exists = scalar("SELECT (to_regclass('eclipsay_migrations.versions') IS NOT NULL)::text");
+  if (exists !== "true" && exists !== "t") return null;
+  return jsonScalar(`SELECT COALESCE((SELECT jsonb_build_object('id',id,'sha256',sha256,'appliedAt',applied_at,'appliedBy',applied_by) FROM eclipsay_migrations.versions WHERE id=${sqlLiteral(id)}),'null'::jsonb)`);
+}
+export function applyBusinessMigration() {
+  const migration = migrationSource();
+  const previous = migrationState();
+  if (previous && previous.sha256 !== migration.sha256) throw Object.assign(new Error("Migration checksum differs; preserve the database and investigate."), { code: "MIGRATION_CHECKSUM_MISMATCH" });
+  if (previous) return { ...previous, disposition: "already_applied" };
+  const schemaExisted = scalar("SELECT (to_regnamespace('eclipsay_data') IS NOT NULL)::text");
+  const attemptId = randomUUID();
+  let uncertainty;
+  try { cloudSql(migrationTransaction(migration, attemptId)); }
+  catch (error) { uncertainty = error; }
+  // A response may be lost after COMMIT. Read the immutable ledger instead of
+  // blindly retrying DDL or reporting an unconfirmed failure as a rollback.
+  const confirmed = migrationState();
+  if (!confirmed || confirmed.sha256 !== migration.sha256) throw uncertainty ?? new Error("Migration outcome is unconfirmed; no automatic replay performed.");
+  return { ...confirmed, disposition: uncertainty ? "confirmed_after_uncertain_response" : confirmed.appliedBy === attemptId ? "applied" : "already_applied_concurrently", dataSchemaExistedBefore: schemaExisted === "true" || schemaExisted === "t" };
+}

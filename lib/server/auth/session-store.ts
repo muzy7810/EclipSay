@@ -99,13 +99,17 @@ export async function createStoredSession(tokens: SignInResult, deviceId: string
   return { user, header: cookie.header, expiresAt: cookie.expiresAt };
 }
 
-export async function currentStoredUser(request: Request) {
+export async function currentStoredIdentity(request: Request) {
   const cap = sessionCapability(request);if (!cap) return required();
   const state = stateFromRow(await authRpc("read", { p_sid: cap.sid, p_secret: cap.secret }) as Row, cap);
   if (state.accessExpiresAt <= Date.now()) return required();
   const user = await getCurrentUser(state.accessToken, state.deviceId);
   if (user.id !== state.owner) return required();
-  return user;
+  return { user, accessToken: state.accessToken };
+}
+
+export async function currentStoredUser(request: Request) {
+  return (await currentStoredIdentity(request)).user;
 }
 
 export async function refreshStoredSession(request: Request) {

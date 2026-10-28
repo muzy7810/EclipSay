@@ -1,0 +1,138 @@
+import { AuthError, type CurrentUser } from "@/lib/server/auth/cloudbase";
+
+const ENV_ID = "fresh-bird-d9gul4kvh7a8b733f";
+// A valid stored evaluation can contain up to 1 MB of JSON. Keep a bounded
+// envelope large enough for that row and metadata; list RPCs omit materials.
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const DATA_RESOURCES = ["training_profiles", "source_fragments", "training_sessions", "turns", "evaluations", "operations", "product_events"] as const;
+export type DataResource = typeof DATA_RESOURCES[number];
+export type DataIdentity = { user: CurrentUser; accessToken: string };
+export type UserProfile = {
+  id: string; displayName: string; leaderboardOptIn: boolean; version: number; createdAt: string; updatedAt: string;
+};
+export type ProfilePatch = { displayName?: string; leaderboardOptIn?: boolean; expectedVersion: number };
+export type ResourceRow = Record<string, unknown> & { id: string; owner_id: string; created_at: string };
+export type ResourceCursor = { beforeCreatedAt?: string | null; beforeId?: string | null };
+type ObjectValue = Record<string, unknown>;
+
+export class DataError extends AuthError {}
+function invalidRequest(): DataError { return new DataError(400, "DATA_INVALID_REQUEST", "提交的数据无效，请检查后重试。", false); }
+function unavailable(): DataError { return new DataError(503, "DATA_UNAVAILABLE", "数据服务暂时不可用，请稍后重试。", true); }
+function conflict(): DataError { return new DataError(409, "DATA_CONFLICT", "资料已更新，请刷新后重试。", false); }
+function isObject(value: unknown): value is ObjectValue { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
+function positiveInteger(value: unknown): value is number { return typeof value === "number" && Number.isSafeInteger(value) && value > 0; }
+function uuid(value: unknown): value is string { return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value); }
+function timestamp(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 40) return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+  const [, year, month, day, hour, minute, second, , offsetHour, offsetMinute] = match;
+  const y = Number(year), m = Number(month), d = Number(day);
+  const lastDay = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+  return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= lastDay && Number(hour) <= 23 && Number(minute) <= 59
+    && Number(second) <= 59 && (!offsetHour || (Number(offsetHour) <= 23 && Number(offsetMinute) <= 59));
+}
+function displayName(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Array.from(value).length <= 64 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+function assertIdentity(identity: DataIdentity) {
+  if (process.env.CLOUDBASE_ENV_ID !== ENV_ID || !identity || !identity.user || typeof identity.user.id !== "string"
+    || !identity.user.id || identity.user.id.length > 128 || typeof identity.accessToken !== "string"
+    || identity.accessToken.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(identity.accessToken)
+    || identity.accessToken === process.env.CLOUDBASE_PUBLISHABLE_KEY) throw unavailable();
+  // A decoded claim is never accepted as proof of identity. Reject obvious
+  // configuration mistakes, while the gateway validates the actual user JWT.
+  if (identity.accessToken.split(".").length === 3) {
+    let role: unknown;
+    try { role = JSON.parse(Buffer.from(identity.accessToken.split(".")[1], "base64url").toString("utf8")).role; }
+    catch { /* The provider/gateway remains the authority for opaque user tokens. */ }
+    if (role === "anon" || role === "service_role") throw unavailable();
+  }
+}
+async function rpc(identity: DataIdentity, operation: "profile_ensure" | "profile_patch" | "get" | "list", parameters: ObjectValue) {
+  assertIdentity(identity);
+  try {
+    const response = await fetch(`https://${ENV_ID}.api.tcloudbasegateway.com/v1/rdb/rest/rpc/eclipsay_data_${operation}`, {
+      method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${identity.accessToken}` },
+      body: JSON.stringify(parameters),
+    });
+    if (!response.ok) {
+      // A missing RPC (404) means a missing migration, not an absent user row.
+      if (response.status === 400) throw invalidRequest();
+      if (response.status === 409) throw conflict();
+      throw unavailable();
+    }
+    const reader = response.body?.getReader();if (!reader) throw unavailable();
+    const chunks: Uint8Array[] = [];let size = 0;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();if (done) break;
+        size += value.length;if (size > MAX_RESPONSE_BYTES) { await reader.cancel();throw unavailable(); }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    const result: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!isObject(result) || typeof result.status !== "string" || result.error || result.message || result.code) throw unavailable();
+    if (result.status === "conflict") throw conflict();
+    if (result.status === "missing") throw new DataError(404, "DATA_NOT_FOUND", "未找到可访问的数据。", false);
+    if (result.status !== "ok") throw unavailable();
+    return result;
+  } catch (error) {
+    if (error instanceof DataError) throw error;
+    // No provider bodies, SQL diagnostics, user materials or credentials leak.
+    throw unavailable();
+  }
+}
+function profile(value: unknown, ownerId: string): UserProfile {
+  if (!isObject(value) || value.id !== ownerId || !displayName(value.displayName) || typeof value.leaderboardOptIn !== "boolean"
+    || !positiveInteger(value.version) || !timestamp(value.createdAt) || !timestamp(value.updatedAt)) throw unavailable();
+  return { id: ownerId, displayName: value.displayName, leaderboardOptIn: value.leaderboardOptIn,
+    version: value.version, createdAt: value.createdAt, updatedAt: value.updatedAt };
+}
+export function validateProfilePatch(value: unknown): ProfilePatch {
+  if (!isObject(value) || Object.keys(value).some((key) => !["displayName", "leaderboardOptIn", "expectedVersion"].includes(key))
+    || !positiveInteger(value.expectedVersion) || (value.displayName === undefined && value.leaderboardOptIn === undefined)
+    || (value.displayName !== undefined && !displayName(value.displayName))
+    || (value.leaderboardOptIn !== undefined && typeof value.leaderboardOptIn !== "boolean")) throw invalidRequest();
+  return { expectedVersion: value.expectedVersion,
+    ...(value.displayName === undefined ? {} : { displayName: value.displayName.trim() }),
+    ...(value.leaderboardOptIn === undefined ? {} : { leaderboardOptIn: value.leaderboardOptIn }) };
+}
+export async function ensureCurrentProfile(identity: DataIdentity): Promise<UserProfile> {
+  assertIdentity(identity);
+  const name = Array.from(identity.user.displayName?.trim() || "EclipSay用户").slice(0, 64).join("").replace(/[\u0000-\u001f\u007f]/g, "").trim() || "EclipSay用户";
+  return profile((await rpc(identity, "profile_ensure", { p_display_name: name })).data, identity.user.id);
+}
+export async function patchCurrentProfile(identity: DataIdentity, input: ProfilePatch): Promise<UserProfile> {
+  const patch = validateProfilePatch(input);
+  return profile((await rpc(identity, "profile_patch", {
+    p_display_name: patch.displayName ?? null, p_leaderboard_opt_in: patch.leaderboardOptIn ?? null, p_expected_version: patch.expectedVersion,
+  })).data, identity.user.id);
+}
+function resource(value: unknown): DataResource {
+  if (typeof value !== "string" || !(DATA_RESOURCES as readonly string[]).includes(value)) throw invalidRequest();
+  return value as DataResource;
+}
+function resourceRow(value: unknown, identity: DataIdentity, expectedId?: string): ResourceRow {
+  if (!isObject(value) || !uuid(value.id) || value.owner_id !== identity.user.id || !timestamp(value.created_at)
+    || (expectedId !== undefined && value.id.toLowerCase() !== expectedId)) throw unavailable();
+  return value as ResourceRow;
+}
+export async function getOwnedResource(identity: DataIdentity, name: DataResource, id: string): Promise<ResourceRow> {
+  const table = resource(name);if (!uuid(id)) throw invalidRequest();
+  const normalizedId = id.toLowerCase();
+  return resourceRow((await rpc(identity, "get", { p_resource: table, p_id: normalizedId })).data, identity, normalizedId);
+}
+export async function listOwnedResources(identity: DataIdentity, name: DataResource, options: ResourceCursor & { limit?: number } = {}): Promise<ResourceRow[]> {
+  const table = resource(name);
+  if (!isObject(options) || Object.keys(options).some((key) => !["limit", "beforeCreatedAt", "beforeId"].includes(key))) throw invalidRequest();
+  const limit = options.limit === undefined ? 20 : options.limit;
+  const beforeCreatedAt = options.beforeCreatedAt ?? null, beforeId = options.beforeId ?? null;
+  if (!positiveInteger(limit) || limit > 50 || ((beforeCreatedAt === null) !== (beforeId === null))
+    || (beforeCreatedAt !== null && (!timestamp(beforeCreatedAt) || !uuid(beforeId)))) throw invalidRequest();
+  const result = await rpc(identity, "list", { p_resource: table, p_limit: limit,
+    p_before_created_at: beforeCreatedAt, p_before_id: beforeId === null ? null : beforeId.toLowerCase() });
+  if (!Array.isArray(result.items) || result.items.length > limit) throw unavailable();
+  return result.items.map((item) => resourceRow(item, identity));
+}

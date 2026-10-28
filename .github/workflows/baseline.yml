@@ -28,6 +28,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check:baseline
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-auth-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-data-foundation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -35,4 +36,5 @@ jobs:
           path: |
             artifacts/g0/
             artifacts/g1/auth-offline.json
+            artifacts/g1/data-offline.json
           if-no-files-found: warn

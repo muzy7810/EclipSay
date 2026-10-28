@@ -38,6 +38,7 @@ try {
   const verifiedEmails = new Map();
   const captchas = new Map();
   const users = new Map();
+  const profiles = new Map();
   const recoveryBarriers = new Map();
   let generation = 1;
   let mode = "normal";
@@ -144,6 +145,17 @@ try {
     const bearer = headers.get("authorization")?.replace(/^Bearer /, "");
     const body = options.body ? JSON.parse(options.body) : undefined;
     endpointCalls.set(target.pathname, (endpointCalls.get(target.pathname) ?? 0) + 1);
+    if (target.pathname === "/v1/rdb/rest/rpc/eclipsay_data_profile_ensure") {
+      // Profile RPC is also an explicit offline substitute, not a live SQL test.
+      rpcCalls++;assert.equal(options.method, "POST");
+      const user = tokens.get(bearer);if (!user || user.revoked) return invalidToken();
+      if (!profiles.has(user.id)) {
+        const timestamp = new Date().toISOString();
+        profiles.set(user.id, { id: user.id, displayName: body.p_display_name, leaderboardOptIn: false,
+          version: 1, createdAt: timestamp, updatedAt: timestamp });
+      }
+      return Response.json({ status: "ok", data: { ...profiles.get(user.id), private: marker } });
+    }
     if (target.pathname.startsWith("/v1/rdb/rest/rpc/eclipsay_auth_")) {
       rpcCalls++;assert.equal(options.method, "POST");
       if (rpcMode === "outage") return Response.json({ message: marker }, { status: 503 });
@@ -275,7 +287,7 @@ try {
   assert.match(header, /HttpOnly/);assert.match(header, /SameSite=Strict/);assert.match(header, /Max-Age=28800/);assert.match(response.headers.get("cache-control"), /no-store/);
   const payload = await response.json();assert.equal(payload.data.user.id, "uid-alpha");noSecrets(payload);noSecrets(cookie);
   const initial = stateFor(cookie);assert.deepEqual(Object.keys(initial.cap).sort(), ["expiresAt", "secret", "sid"]);assert.ok(!("accessToken" in initial.cap));passed("Login keeps tokens in sealed shared state and issues only an encrypted capability cookie");
-  response = await me.GET(request("/api/me", { cookie, headers: { "oai-authenticated-user-id": "attacker" } }));assert.equal(response.status, 200);assert.deepEqual((await response.json()).data, { id: "uid-alpha", displayName: "测试用户" });passed("Current user is read from shared state and revalidated with the provider");
+  response = await me.GET(request("/api/me", { cookie, headers: { "oai-authenticated-user-id": "attacker" } }));assert.equal(response.status, 200);assert.deepEqual((await response.json()).data, profiles.get("uid-alpha"));passed("Current user is revalidated and its persisted profile has only allowed fields");
   const beforeMalformed = providerCalls + rpcCalls;
   const oldCookie = http.sessionCookie("old-private-token", "12345678-1234-1234-1234-123456789012", 900).header.split(";", 1)[0];
   for (const candidate of ["eclipsay_session=garbage", cookie.slice(0, -3) + "abc", `${cookie}; ${cookie}`, oldCookie]) { response = await me.GET(request("/api/me", { cookie: candidate }));assert.equal(response.status, 401); }
