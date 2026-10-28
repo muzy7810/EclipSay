@@ -11,8 +11,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { assertIsolatedCheckout, baselineEnvironment } from "./baseline/environment.mjs";
 import { terminateOwnedProcess } from "./baseline/processes.mjs";
 
-// Authorized test-only integration: creates one synthetic user and deletes only
-// the UID returned by that creation. Never sends email or calls model/speech APIs.
+// Authorized test-only integration: creates two synthetic users and deletes only
+// their returned UIDs and dependent fixture rows. No mail or model/speech APIs.
 const root = fileURLToPath(new URL("../", import.meta.url));
 assertIsolatedCheckout(root);
 assert.equal(process.argv.length, 2, "No target, credential or cleanup overrides are accepted.");
@@ -245,6 +245,7 @@ try {
   for (const disposableUid of [uid, secondUid].filter(Boolean)) {
     try {
       const owner = disposableUid.replaceAll("'", "''");
+      cli(["db", "execute", "--sql", `DO $cleanup$ BEGIN IF to_regclass('eclipsay_data.profiles') IS NOT NULL THEN EXECUTE 'DELETE FROM eclipsay_data.profiles WHERE owner_id = $1' USING '${owner}'; END IF; END $cleanup$`]);
       cli(["db", "execute", "--sql", `DELETE FROM eclipsay_auth_private.sessions WHERE owner_id = '${owner}'`]);
       const deleted = cli(["user", "delete", disposableUid]);
       assert.equal(deleted.Data?.SuccessCount ?? deleted.SuccessCount, 1);assert.equal(deleted.Data?.FailedCount ?? deleted.FailedCount, 0);

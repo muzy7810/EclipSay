@@ -21,6 +21,9 @@
     "check:auth:live": "node scripts/check-auth-live.mjs",
     "env:auth:prepare": "node scripts/prepare-auth-environment.mjs",
     "dev:account": "node scripts/run-account-preview.mjs",
+    "env:data:prepare": "node scripts/prepare-data-environment.mjs",
+    "check:data": "node scripts/check-data-foundation.mjs",
+    "check:data:live": "node scripts/check-data-live.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
