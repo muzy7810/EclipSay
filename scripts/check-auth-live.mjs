@@ -241,7 +241,10 @@ try {
   if (typeof error?.expected === "number") report.failure.expected = error.expected;
   process.exitCode = 1;
 } finally {
-  if (moduleServer) await moduleServer.close();
+  if (moduleServer) {
+    try { await moduleServer.close(); }
+    catch { report.moduleServerCleanupFailure = true;report.passed = false;process.exitCode = 1; }
+  }
   for (const disposableUid of [uid, secondUid].filter(Boolean)) {
     try {
       const owner = disposableUid.replaceAll("'", "''");

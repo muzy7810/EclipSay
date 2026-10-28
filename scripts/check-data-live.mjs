@@ -220,7 +220,10 @@ END $permissions$; ROLLBACK;`);passed(step);
   if (typeof error?.expected === "number") report.failure.expected = error.expected;
   process.exitCode = 1;
 } finally {
-  if (moduleServer) await moduleServer.close();
+  if (moduleServer) {
+    try { await moduleServer.close(); }
+    catch { report.moduleServerCleanupFailure = true;report.passed = false;process.exitCode = 1; }
+  }
   for (const entry of users) {
     try {
       cloudSql(`BEGIN; DELETE FROM eclipsay_data.profiles WHERE owner_id=${q(entry.uid)}; DELETE FROM eclipsay_auth_private.sessions WHERE owner_id=${q(entry.uid)}; COMMIT;`);
