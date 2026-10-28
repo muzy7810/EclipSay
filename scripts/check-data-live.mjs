@@ -162,7 +162,7 @@ INSERT INTO eclipsay_data.product_events(id,owner_id,session_id,evaluation_id,op
   for (const token of [publishKey, "forged.invalid.token"]) for (const [op, parameters] of [["profile_ensure", { p_display_name: "x" }], ["get", { p_resource: "training_sessions", p_id: a.ids.training_sessions }], ["list", { p_resource: "training_sessions", p_limit: 20, p_before_created_at: null, p_before_id: null }]]) assert.ok(!(await rawRpc(token, op, parameters)).ok);
   for (const parameters of [{ p_resource: "auth.users", p_limit: 20, p_before_created_at: null, p_before_id: null }, { p_resource: "training_sessions", p_limit: 51, p_before_created_at: null, p_before_id: null }, { p_resource: "training_sessions", p_limit: 20, p_before_created_at: null, p_before_id: randomUUID() }]) assert.ok(!(await rawRpc(a.identity.accessToken, "list", parameters)).ok);
   assert.ok(!(await rawRpc(a.identity.accessToken, "profile_patch", { p_display_name: "x".repeat(65), p_leaderboard_opt_in: null, p_expected_version: 3 })).ok);passed(step);
-  step = "RLS applies without owner predicates and seven business tables deny ordinary writes";
+  step = "RLS applies without owner predicates and system tables deny ordinary writes";
   const claims = JSON.stringify(JSON.parse(Buffer.from(a.identity.accessToken.split('.')[1], 'base64url').toString('utf8')));
   const tableNames = data.DATA_RESOURCES;
   cloudSql(`BEGIN; SELECT set_config('request.jwt.claims',${q(claims)},true); SET LOCAL ROLE authenticated;
@@ -170,6 +170,7 @@ DO $permissions$ DECLARE n bigint; name text; BEGIN
   SELECT count(*) INTO n FROM eclipsay_data.profiles; IF n<>1 THEN RAISE EXCEPTION 'Profile RLS mismatch'; END IF;
   FOREACH name IN ARRAY ARRAY[${tableNames.map(q).join(',')}] LOOP
     EXECUTE format('SELECT count(*) FROM eclipsay_data.%I WHERE owner_id<>%L',name,${q(a.uid)}) INTO n; IF n<>0 THEN RAISE EXCEPTION 'Foreign row visible'; END IF;
+    IF name IN ('training_profiles','source_fragments') THEN CONTINUE; END IF;
     BEGIN EXECUTE format('INSERT INTO eclipsay_data.%I DEFAULT VALUES',name); RAISE EXCEPTION 'Unexpected insert grant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     BEGIN EXECUTE format('UPDATE eclipsay_data.%I SET id=id',name); RAISE EXCEPTION 'Unexpected update grant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
     BEGIN EXECUTE format('DELETE FROM eclipsay_data.%I',name); RAISE EXCEPTION 'Unexpected delete grant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -205,9 +206,11 @@ END $permissions$; ROLLBACK;`);passed(step);
   expectedSql(`INSERT INTO eclipsay_data.training_sessions(owner_id,mode,training_language,difficulty,status) VALUES(${A},'ielts','zh','普通','in_progress')`, "23514");
   expectedSql(`UPDATE eclipsay_data.evaluations SET result='{}' WHERE id=${q(a.ids.evaluations)}`, "23514");
   passed(step);
-  step = "replaying identical DDL and migration preserves actual rows and saved profile versions";
+  step = "reapplying the immutable historical migration ledger preserves rows and later grants";
   const before = jsonScalar(`SELECT jsonb_build_object('profile',to_jsonb(p),'sessions',(SELECT count(*) FROM eclipsay_data.training_sessions WHERE owner_id=${A})) FROM eclipsay_data.profiles p WHERE owner_id=${A}`);
-  cloudSql(`BEGIN; SELECT pg_advisory_xact_lock(812301,2); ${migration.sql} COMMIT;`);
+  // Historical SQL is immutable, not a schema reconciler. Replaying 002's raw
+  // GRANT statements would revoke permissions intentionally added by 003.
+  // The supported entry point checks its ledger and never re-executes it.
   applyBusinessMigration();const after = jsonScalar(`SELECT jsonb_build_object('profile',to_jsonb(p),'sessions',(SELECT count(*) FROM eclipsay_data.training_sessions WHERE owner_id=${A})) FROM eclipsay_data.profiles p WHERE owner_id=${A}`);
   assert.deepEqual(after, before);assert.deepEqual(migrationState(), originalLedger);passed(step);
   for (const value of [password, secret, a.cookie, b.cookie, a.identity.accessToken, b.identity.accessToken]) assert.ok(!output.includes(value));passed("Application logs exclude credentials and provider tokens");
