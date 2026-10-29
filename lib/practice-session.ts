@@ -513,7 +513,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, trainingLangu
   const response = await fetch("/api/question", {
     signal: signal ?? AbortSignal.timeout(45_000),
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
     body: JSON.stringify({
       mode,
       trainingLanguage,

@@ -36,11 +36,16 @@ function hookHarness(file, exportName, extra = {}) {
   const context = {
     exports, require: (id) => id === "react" ? react : id === "react/jsx-runtime" ? { jsx, jsxs: jsx, Fragment: "fragment" } : modules[id] ?? (id.includes("i18n") ? { getUi: () => ({ practice: copy }) } : undefined),
     Blob, AbortController, AbortSignal, performance, DOMException, URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    FormData, console: { info() {}, warn() {}, error() {} }, process: { env: { NODE_ENV: "production" } },
+    FormData, crypto, console: { info() {}, warn() {}, error() {} }, process: { env: { NODE_ENV: "production" } },
     window: { setTimeout, clearTimeout, setInterval, clearInterval, sessionStorage: { setItem() {} } },
     ...extra.globals,
   };
   const js = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  // Execute the real operation-key helper in the same simulated browser globals.
+  const paidExports = {};
+  const paidJs = ts.transpileModule(readFileSync("lib/paid-operation.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(paidJs, { ...context, exports: paidExports }, { filename: "lib/paid-operation.ts" });
+  modules["@/lib/paid-operation"] = paidExports;
   vm.runInNewContext(js, context, { filename: file });
   return {
     render() { cursor = 0; const value = exports[exportName]("en"); pendingEffects.forEach((fn) => fn()); pendingEffects = []; return value; },
@@ -151,7 +156,7 @@ const retryHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTra
   modules: { "@/lib/audio-to-wav": { supportsAudioConversion: () => true } },
   globals: {
     window: { setTimeout: (fn, ms) => ms === 700 ? (retryResume = fn, -1) : setTimeout(fn, ms), clearTimeout },
-    fetch: async () => { attempts++; throw new TypeError("Network unavailable"); },
+    fetch: async () => { attempts++; return { ok: false, status: 409, json: async () => ({ error: "Reservation in progress", retryable: true }) }; },
   },
 });
 const retryState = retryHook.render();
@@ -160,6 +165,15 @@ await new Promise((done) => setTimeout(done, 0));
 assert.ok(retryResume); retryState.reset(); retryResume(); await retryTask;
 assert.equal(attempts, 1); retryHook.unmount();
 check("cancel during retry backoff prevents the next network request");
+
+let networkAttempts = 0;
+const networkHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTranscription", {
+  modules: { "@/lib/audio-to-wav": { supportsAudioConversion: () => true } },
+  globals: { fetch: async () => { networkAttempts++;throw new TypeError("Network unavailable"); } },
+});
+assert.equal(await networkHook.render().transcribe(new Blob(["wav"]), 1000, { preparedWav: true }), false);
+assert.equal(networkAttempts, 1);networkHook.unmount();
+check("unknown network result does not automatically dispatch another paid request");
 
 let terminalAttempts = 0;
 const terminalHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTranscription", {

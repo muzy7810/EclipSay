@@ -9,6 +9,7 @@ import { usePracticeOperation } from "@/hooks/use-practice-operation";
 import { createIeltsSession, loadIeltsSession, saveIeltsSession, type IeltsPracticeSession } from "@/lib/ielts/session";
 
 import { ieltsScoreSchema, type IeltsScore as Score } from "@/lib/ielts/score-result";
+import { paidOperationKey } from "@/lib/paid-operation";
 
 const CRITERIA: Array<{ key: keyof Pick<Score, "fluencyCoherence" | "lexicalResource" | "grammaticalRangeAccuracy" | "pronunciation">; label: string; english: string }> = [
   { key: "fluencyCoherence", label: "流利度与连贯性", english: "Fluency and Coherence" },
@@ -26,7 +27,7 @@ export default function IeltsResultPage() {
   const attemptedRef = useRef(false);
   const operations = usePracticeOperation();
 
-  const requestScore = useCallback(async (current: IeltsPracticeSession) => {
+  const requestScore = useCallback(async (current: IeltsPracticeSession, newAssessment = false) => {
     const operation = operations.begin(180_000);
     if (!operation) return;
     setLoading(true); setError("");
@@ -41,7 +42,7 @@ export default function IeltsResultPage() {
       if (turns.some((turn) => !turn.answer || !turn.rawTranscript)) throw new Error("部分回答内容不完整，请返回练习页检查。");
       const response = await fetch("/api/ielts/score", {
         signal: operation.signal,
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turns }),
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`ielts-score:${current.id}`, newAssessment) }, body: JSON.stringify({ turns }),
       });
       const result = await response.json().catch(() => ({})) as Score & { error?: string };
       if (!operation.isCurrent()) return;

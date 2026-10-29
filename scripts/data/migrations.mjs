@@ -6,13 +6,15 @@ import { root, cloudSql, jsonScalar, scalar, sqlLiteral } from "./cloud.mjs";
 
 export const migrationId = "002_business_foundation";
 export const ownershipMigrationId = "003_ownership_actions";
+export const quotaMigrationId = "004_shared_quota";
+export const quotaLeaseMigrationId = "005_quota_running_lease";
 export function migrationSource(id = migrationId) {
-  assert.ok([migrationId, ownershipMigrationId].includes(id));
+  assert.ok([migrationId, ownershipMigrationId, quotaMigrationId, quotaLeaseMigrationId].includes(id));
   const sql = readFileSync(path.join(root, `infra/migrations/${id}.sql`), "utf8").replaceAll("\r\n", "\n");
   return { id, sql, sha256: createHash("sha256").update(sql).digest("hex") };
 }
 export function migrationTransaction(migration, attemptId = randomUUID()) {
-  assert.ok([migrationId, ownershipMigrationId].includes(migration.id) || /^g1_test_[a-f0-9]{16}$/.test(migration.id));
+  assert.ok([migrationId, ownershipMigrationId, quotaMigrationId, quotaLeaseMigrationId].includes(migration.id) || /^g1_test_[a-f0-9]{16}$/.test(migration.id));
   assert.match(migration.sha256, /^[a-f0-9]{64}$/);
   assert.match(attemptId, /^[a-f0-9-]{36}$/);
   assert.ok(!migration.sql.includes("$eclipsay_runner$") && Buffer.byteLength(migration.sql) < 220000);
@@ -32,12 +34,17 @@ REVOKE ALL ON TABLE eclipsay_migrations.versions FROM PUBLIC, anon, authenticate
 DO $eclipsay_runner$
 DECLARE previous_hash text;
 BEGIN
-  ${migration.id === ownershipMigrationId ? `IF NOT EXISTS (SELECT 1 FROM eclipsay_migrations.versions WHERE id='002_business_foundation' AND sha256=${sqlLiteral(migrationSource().sha256)}) THEN RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH'; END IF;` : ""}
+  ${[ownershipMigrationId, quotaMigrationId, quotaLeaseMigrationId].includes(migration.id) ? `IF NOT EXISTS (SELECT 1 FROM eclipsay_migrations.versions WHERE id='002_business_foundation' AND sha256=${sqlLiteral(migrationSource().sha256)}) THEN RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH'; END IF;` : ""}
+  ${[quotaMigrationId, quotaLeaseMigrationId].includes(migration.id) ? `IF NOT EXISTS (SELECT 1 FROM eclipsay_migrations.versions WHERE id='003_ownership_actions' AND sha256=${sqlLiteral(migrationSource(ownershipMigrationId).sha256)}) THEN RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH'; END IF;` : ""}
+  ${migration.id === quotaLeaseMigrationId ? `IF NOT EXISTS (SELECT 1 FROM eclipsay_migrations.versions WHERE id='004_shared_quota' AND sha256=${sqlLiteral(migrationSource(quotaMigrationId).sha256)}) THEN RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH'; END IF;` : ""}
   SELECT sha256 INTO previous_hash FROM eclipsay_migrations.versions WHERE id = ${sqlLiteral(migration.id)};
   IF previous_hash IS NOT NULL AND previous_hash IS DISTINCT FROM ${sqlLiteral(migration.sha256)} THEN
     RAISE EXCEPTION 'ECLIPSAY_MIGRATION_CHECKSUM_MISMATCH';
   END IF;
   IF previous_hash IS NULL THEN
+    IF ${sqlLiteral(migration.id)} = '004_shared_quota' AND to_regnamespace('eclipsay_quota_private') IS NOT NULL THEN
+      RAISE EXCEPTION 'ECLIPSAY_UNMANAGED_DATA_SCHEMA';
+    END IF;
     IF ${sqlLiteral(migration.id)} = '002_business_foundation' AND to_regnamespace('eclipsay_data') IS NOT NULL THEN
       RAISE EXCEPTION 'ECLIPSAY_UNMANAGED_DATA_SCHEMA';
     END IF;
@@ -55,10 +62,15 @@ export function migrationState(id = migrationId) {
 }
 export function applyBusinessMigration(id = migrationId) {
   const migration = migrationSource(id);
-  if (id === ownershipMigrationId) {
+  if ([ownershipMigrationId, quotaMigrationId, quotaLeaseMigrationId].includes(id)) {
     const dependency = migrationState(migrationId);
     if (!dependency || dependency.sha256 !== migrationSource().sha256) throw Object.assign(new Error("Verified business foundation is required."), { code: "MIGRATION_CHECKSUM_MISMATCH" });
   }
+  if ([quotaMigrationId, quotaLeaseMigrationId].includes(id)) {
+    const dependency = migrationState(ownershipMigrationId);
+    if (!dependency || dependency.sha256 !== migrationSource(ownershipMigrationId).sha256) throw Object.assign(new Error("Verified ownership migration is required."), { code: "MIGRATION_CHECKSUM_MISMATCH" });
+  }
+  if (id === quotaLeaseMigrationId && migrationState(quotaMigrationId)?.sha256 !== migrationSource(quotaMigrationId).sha256) throw Object.assign(new Error("Verified quota migration required."), { code: "MIGRATION_CHECKSUM_MISMATCH" });
   const previous = migrationState(id);
   if (previous && previous.sha256 !== migration.sha256) throw Object.assign(new Error("Migration checksum differs; preserve the database and investigate."), { code: "MIGRATION_CHECKSUM_MISMATCH" });
   if (previous) return { ...previous, disposition: "already_applied" };

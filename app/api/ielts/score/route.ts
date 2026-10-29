@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readJsonRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
 
 const segmentSchema = z.object({
   durationSeconds: z.number().positive().max(60),
@@ -140,6 +141,7 @@ function pronunciationModelEvidence(turns: z.infer<typeof inputSchema>["turns"])
 async function requestModel(apiKey: string, system: string, input: unknown, maxTokens: number, signal: AbortSignal) {
   const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
     method: "POST",
+    redirect: "error", cache: "no-store",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
@@ -179,6 +181,7 @@ export async function POST(request: Request) {
   console.info("ielts_pronunciation_evidence", pronunciationAssessment);
   const scoringController = new AbortController();
   const scoringSignal = AbortSignal.any([request.signal, scoringController.signal]);
+  return executePaidResponse(request, { kind: "model", units: pronunciationAssessment.assessable ? 2 : 1, input: parsed.data }, async () => {
   try {
     const [textRaw, pronunciationRaw] = await Promise.all([
       requestModel(apiKey, TEXT_SYSTEM_PROMPT, { instruction: "Score the three text criteria independently. Return the required JSON with at most two prioritized nextSteps.", evidence: textEvidence }, 1250, scoringSignal),
@@ -216,4 +219,5 @@ export async function POST(request: Request) {
     scoringController.abort();
     return Response.json({ error: "AI 评分请求失败，请稍后重试。" }, { status: 502 });
   }
+  });
 }

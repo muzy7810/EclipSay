@@ -1,5 +1,6 @@
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readFormRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
 
 // Each SOE-N request stays below 60 seconds; IELTS Part 2 may need several requests.
 const MAX_SECONDS = 120;
@@ -141,19 +142,21 @@ export async function POST(request: Request) {
   const parsed = readWav(audio);
   if (parsed === null || parsed.duration > MAX_SECONDS) return Response.json({ error: "Expected 16 kHz mono PCM WAV, up to 120 seconds" }, { status: 422 });
 
+  const segmentCount = Math.ceil(parsed.duration / SEGMENT_SECONDS);
+  const segmentBytes = Math.ceil(parsed.pcm.length / segmentCount / 2) * 2;
+  const jobs: Array<{ offset: number; pcm: Uint8Array }> = [];
+  for (let offset = 0; offset < parsed.pcm.length; offset += segmentBytes) {
+    jobs.push({ offset, pcm: parsed.pcm.subarray(offset, Math.min(offset + segmentBytes, parsed.pcm.length)) });
+  }
+  const audioHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", audio)), (value) => value.toString(16).padStart(2, "0")).join("");
+  return executePaidResponse(request, { kind: "soe", units: jobs.length, input: { audioHash } }, async () => {
+
   const voiceId = crypto.randomUUID();
   const startedAt = performance.now();
   const batchController = new AbortController();
   const signal = AbortSignal.any([request.signal, batchController.signal]);
   try {
     // Keep each request below 60 seconds and avoid a near-empty final segment.
-    const segmentCount = Math.ceil(parsed.duration / SEGMENT_SECONDS);
-    const segmentBytes = Math.ceil(parsed.pcm.length / segmentCount / 2) * 2;
-    const jobs: Array<{ offset: number; pcm: Uint8Array }> = [];
-    for (let offset = 0; offset < parsed.pcm.length; offset += segmentBytes) {
-      const pcm = parsed.pcm.subarray(offset, Math.min(offset + segmentBytes, parsed.pcm.length));
-      jobs.push({ offset, pcm });
-    }
     // At most three bounded segments for a 120s answer. Preserve source order.
     const segments = await Promise.all(jobs.map(async ({ offset, pcm }, index) => {
       const segmentStartedAt = performance.now();
@@ -184,4 +187,5 @@ export async function POST(request: Request) {
     }
     return Response.json({ error: error instanceof Error ? error.message : "SOE-N request failed", voiceId }, { status: 502 });
   }
+  });
 }

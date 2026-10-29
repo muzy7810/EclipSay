@@ -9,6 +9,7 @@ import { BASIC_REFERENCE_FRAMEWORK_IDS, getBasicFrameworkSnapshot, getBasicImpro
 import { buildFallbackImpromptuTask, getImpromptuTaskGenerationHint, type ImpromptuTask } from "@/lib/impromptu-task";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readJsonRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
 
 type QuestionRequest = { mode?: PracticeMode; trainingLanguage?: Language; language?: Language; difficulty?: QuestionDifficulty; excludeConcepts?: string[]; excludeTopics?: string[] };
 type DeepSeekResponse = { choices?: Array<{ message?: { content?: string } }> };
@@ -174,8 +175,6 @@ export async function POST(request: Request) {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) return Response.json({ error: "AI 题目生成服务尚未连接。" }, { status: 503 });
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
   const isBasicImpromptu = body.mode === "impromptu";
   // Phase 3.5 keeps the complex task generator in code for a future Mock Speech mode,
   // but it is no longer part of the basic impromptu path.
@@ -238,9 +237,13 @@ export async function POST(request: Request) {
             : "只输出 JSON：{\"question\":\"...\",\"context\":\"...\",\"topic\":\"...\"}。模拟面试必须填写 context，且 context 应是简短真实的求职面试场景；question 必须只包含一个核心问题，不得把多个连带问题写在一起。",
   ].filter(Boolean).join("\n");
 
+  return executePaidResponse(request, { kind: "model", units: 1, input: body }, async () => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
     const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
+      redirect: "error", cache: "no-store",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.DEEPSEEK_MODEL || "deepseek-flash",
@@ -417,4 +420,5 @@ export async function POST(request: Request) {
   } finally {
     clearTimeout(timeout);
   }
+  });
 }
