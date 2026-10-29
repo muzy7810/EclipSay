@@ -30,7 +30,7 @@ try {
   for (const value of ['postgres', 'eclipsay_restore_public', 'eclipsay_restore_' + 'a'.repeat(15), 'eclipsay_restore_' + 'a'.repeat(16) + ';']) expectFailure(() => assertDatabaseName(value));
   expectFailure(() => localSql('postgres', 'SELECT 1'));
   expectFailure(() => localSql('eclipsay_restore_' + 'f'.repeat(16), 'SELECT 1'));
-  expectFailure(() => dropDatabase('eclipsay_restore_' + 'f'.repeat(16))); 
+  expectFailure(() => dropDatabase('eclipsay_restore_' + 'f'.repeat(16)));
   pass(step);
   step = 'authorized cloud read-only single snapshot';
   report.environment = assertAuthorizedEnvironment();
