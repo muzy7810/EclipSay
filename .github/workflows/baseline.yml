@@ -3,7 +3,7 @@ name: R1 baseline
 on:
   pull_request:
   push:
-    branches: [main, 'codex/r1-*']
+    branches: [main]
   workflow_dispatch:
 
 permissions:
