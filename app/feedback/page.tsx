@@ -12,6 +12,8 @@ import { calculateDeliveryMetrics } from "@/lib/delivery/metrics";
 import { verifiedDeliveryFeedback } from "@/lib/delivery/feedback";
 import { paidOperationKey } from "@/lib/paid-operation";
 
+import { openTraining, savedTrainingScore, trainingOwner, trainingRequest, isAccountTrainingId, type TrainingDetail } from "@/lib/training-client";
+
 type ScoreState = "loading" | "ready" | "error";
 
 function readScoreCache(key: string) {
@@ -63,10 +65,15 @@ export default function FeedbackPage() {
     setErrorMessage("");
 
     try {
+      const saved = await savedTrainingScore(current, newAssessment);
+      if (saved.stored) {
+        const parsed = validateEvaluationResult(saved.result, current.mode);
+        setResult(parsed); setScoreState("ready"); return;
+      }
       const response = await fetch("/api/scoring", {
         signal: operation.signal,
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`scoring:${current.id}`, newAssessment) },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`scoring:${current.id}`) },
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
@@ -101,33 +108,41 @@ export default function FeedbackPage() {
   }, [t, operations]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-    const current = loadSession();
+    const timer = window.setTimeout(() => { void (async () => {
+    const local = loadSession();
+    const current = local ? await openTraining(local) as PracticeSession : null;
+    if (current) saveSession(current);
     if (!current || current.turns.length < current.followUpCount + 1 || current.turns.some((turn) => !turn.answer?.trim())) {
       window.location.href = "/";
       return;
     }
     setSession(current);
 
+    const owner = await trainingOwner();
+    setPreviousResult(null);
     if (current.retryOfSessionId) {
-      const previousKey = scoreStorageKey(current.retryOfSessionId);
-      const previousCached = readScoreCache(previousKey);
-      if (previousCached) {
+      if (owner) {
+        // Comparison uses the same authenticated owner boundary as this result.
+        // A local cache is never accepted as an account evaluation.
         try {
-          setPreviousResult(validateEvaluationResult(JSON.parse(previousCached), current.mode));
-        } catch {
-          setPreviousResult(null);
+          const previous = await trainingRequest<TrainingDetail>(`/${encodeURIComponent(current.retryOfSessionId)}`);
+          const evaluation = previous.evaluations.at(-1);
+          if (evaluation?.status === "succeeded" && previous.snapshot.mode === current.mode) {
+            setPreviousResult(validateEvaluationResult(evaluation.result, current.mode));
+          }
+        } catch { setPreviousResult(null); }
+      } else if (!isAccountTrainingId(current.retryOfSessionId)) {
+        const previousCached = readScoreCache(scoreStorageKey(current.retryOfSessionId));
+        if (previousCached) {
+          try { setPreviousResult(validateEvaluationResult(JSON.parse(previousCached), current.mode)); }
+          catch { setPreviousResult(null); }
         }
-      } else {
-        setPreviousResult(null);
       }
-    } else {
-      setPreviousResult(null);
     }
 
     const key = scoreStorageKey(current.id);
     const cached = readScoreCache(key);
-    if (cached) {
+    if (cached && !owner && !isAccountTrainingId(current.id)) {
       try {
         // Repair delivery-only legacy cache data without rescoring the answer.
         const parsed = refreshCachedDelivery(validateEvaluationResult(JSON.parse(cached), current.mode), current);
@@ -139,7 +154,7 @@ export default function FeedbackPage() {
       }
     }
     void generateScore(current);
-    }, 0);
+    })().catch((error) => { setScoreState("error"); setErrorMessage(error instanceof Error ? error.message : "记录读取失败。"); }); }, 0);
     return () => window.clearTimeout(timer);
   }, [generateScore]);
 
@@ -178,6 +193,7 @@ export default function FeedbackPage() {
     }
   }
 
+  if (!session && errorMessage) return <main className="ds-v1 p-8"><p role="alert">{errorMessage}</p><Link href="/history">查看训练历史</Link></main>;
   if (!session) return <main className="ds-v1 grid min-h-screen place-items-center px-5 text-sm text-muted-foreground" aria-live="polite">{t.feedback.loading}</main>;
   const modeName = getModeCopy(session.mode, "zh").name;
 
@@ -198,7 +214,7 @@ export default function FeedbackPage() {
         <h1 className="mt-6 text-xl font-semibold text-foreground">{t.feedback.errorTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">{errorMessage || t.feedback.errorTitle}</p>
         <Button onClick={() => void generateScore(session, true)} size="lg" className="ds-primary-button mt-6 w-full sm:w-auto"><RotateCcw />{t.feedback.regenerate}</Button>
-        <p className="mt-4 text-xs text-[var(--ds-text-muted)]">{t.feedback.keepAnswer}</p>
+        <p className="mt-4 text-xs text-[var(--ds-text-muted)]">{t.feedback.keepAnswer}</p><Link href="/history" className="mt-4 block text-sm text-primary">查看训练历史与保存状态</Link>
       </div>
     </main>;
   }
@@ -222,7 +238,7 @@ export default function FeedbackPage() {
     <main className="ds-v1 min-h-screen px-5 pb-16 pt-5 sm:px-8 sm:pb-20 sm:pt-6">
       <div className="mx-auto max-w-4xl min-w-0">
         <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
-          <Link href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
+          <Link href="/history" className="text-sm text-primary">训练历史</Link><Link href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
             <span className="brand-mark">E</span>
             <span className="text-lg font-semibold tracking-[-0.03em] text-foreground">{brandTitle}</span>
           </Link>

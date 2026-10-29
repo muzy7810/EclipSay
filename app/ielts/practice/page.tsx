@@ -14,6 +14,8 @@ import { convertAudioBlobToWav } from "@/lib/audio-to-wav";
 import { getCueCard } from "@/lib/ielts/questions";
 import { loadIeltsSession, saveIeltsSession, type IeltsPracticeSession, type IeltsTurn } from "@/lib/ielts/session";
 
+import { openTraining, saveTrainingAnswer, completeTraining } from "@/lib/training-client";
+
 type Stage = "loading" | "preparing" | "recording" | "processing" | "review";
 type AsrResult = { transcript?: string; error?: string; audioDurationMs?: number; timing?: NonNullable<NonNullable<IeltsTurn["deliveryObservation"]>["timing"]> };
 type SoeResult = {
@@ -63,6 +65,8 @@ export default function IeltsPracticePage() {
   const pronunciationKeys = useRef(new WeakMap<Blob, string>());
   const router = useRouter();
   const [session, setSession] = useState<IeltsPracticeSession | null>(null);
+  const [savePending, setSavePending] = useState(false);
+  const [startupError, setStartupError] = useState("");
   const [stage, setStage] = useState<Stage>("loading");
   const [prepSeconds, setPrepSeconds] = useState(0);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -85,15 +89,18 @@ export default function IeltsPracticePage() {
   const { audioUrl, errorMessage: recorderError, recorderState, start, stop, reset } = useAudioRecorder("en");
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const loaded = loadIeltsSession();
+    const timer = window.setTimeout(() => { void (async () => {
+      const local = loadIeltsSession();
+      if (!local) { router.replace("/ielts/setup"); return; }
+      const loaded = await openTraining(local) as IeltsPracticeSession;
+      saveIeltsSession(loaded);
       if (!loaded?.turns.length) { router.replace("/ielts/setup"); return; }
       if (loaded.phase === "complete") { router.replace("/ielts/result"); return; }
       setSession(loaded);
       setPrepSeconds(preparationSeconds(loaded.turns[loaded.currentQuestionIndex].part));
       automaticStartAttemptedRef.current = false;
       setStage("preparing");
-    }, 0);
+    })().catch((caught) => setStartupError(caught instanceof Error ? caught.message : "训练载入失败。")); }, 0);
     return () => window.clearTimeout(timer);
   }, [router]);
 
@@ -236,8 +243,8 @@ export default function IeltsPracticePage() {
     }
   }
 
-  function confirmAnswer() {
-    if (stage !== "review" || processingRef.current || operations.pending || !session || !current || !transcript.trim() || !asr?.transcript) return;
+  async function confirmAnswer() {
+    if (savePending || stage !== "review" || processingRef.current || operations.pending || !session || !current || !transcript.trim() || !asr?.transcript) return;
     const index = session.currentQuestionIndex;
     if (confirmedQuestionIndexRef.current === index) return;
     confirmedQuestionIndexRef.current = index;
@@ -254,7 +261,13 @@ export default function IeltsPracticePage() {
     } : turn);
     const next = advanceIeltsSession(session, turns);
     const nextPart = next.currentPart;
-    try { saveIeltsSession(next); } catch { setError("会话保存失败，请检查浏览器存储空间后重试。"); confirmedQuestionIndexRef.current = null; return; }
+    setSavePending(true);
+    try {
+      await saveTrainingAnswer(next, index);
+      if (next.phase === "complete") await completeTraining(next);
+      saveIeltsSession(next);
+    } catch (caught) { setError(`尚未保存：${caught instanceof Error ? caught.message : "会话保存失败，请重试。"}`); confirmedQuestionIndexRef.current = null; setSavePending(false); return; }
+    setSavePending(false);
     setSession(next);
     if (next.phase === "complete") { router.push("/ielts/result"); return; }
     reset(); resetTranscription(); audioRef.current = null; setAsr(null); setSoe(null); setTranscript(""); setError("");
@@ -264,10 +277,12 @@ export default function IeltsPracticePage() {
     setStage("preparing");
   }
 
+  if (startupError) return <main className="ds-v1 p-8"><p role="alert">{startupError}</p><Link href="/history">查看训练历史</Link><button onClick={() => window.location.reload()}>重新载入</button></main>;
   if (!session || !current) return <main className="ds-v1 grid min-h-screen place-items-center px-4 text-sm text-muted-foreground" aria-live="polite"><div className="text-center"><LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-primary" />正在载入雅思口语练习…</div></main>;
 
   return <main className="ds-v1 training-page min-h-screen px-4 pb-10 pt-4 sm:px-8 sm:pt-6">
     <div className="mx-auto max-w-3xl">
+      <Link href="/history" className="mb-3 block text-sm text-primary">训练历史</Link>
       <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
         <Link href="/ielts/setup" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />返回设置</Link>
         <span className="text-xs font-medium text-muted-foreground">Part {current.part} · 第 {session.currentQuestionIndex + 1} / {session.turns.length} 题</span>
@@ -303,7 +318,7 @@ export default function IeltsPracticePage() {
             <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <Button variant="outline" disabled={isAnalyzing} onClick={() => { reset(); resetTranscription(); audioRef.current = null; setRecordingSeconds(0); setRecordingDurationMs(0); setPrepSeconds(preparationSeconds(current.part)); automaticStartAttemptedRef.current = false; setTranscript(""); setAsr(null); setSoe(null); setError(""); setStage("preparing"); }} size="lg" className={`${!asr?.transcript && !audioRef.current ? "ds-primary-button order-first" : "ds-secondary-button"} w-full sm:w-auto`}><RotateCcw className="size-4" />重新作答</Button>
               {!asr?.transcript && audioRef.current ? <Button variant="outline" onClick={() => void processRecording(audioRef.current!, recordingDurationMs)} size="lg" className="ds-primary-button order-first w-full sm:w-auto">重新分析</Button> : null}
-              <Button onClick={confirmAnswer} disabled={isAnalyzing || !transcript.trim() || !asr?.transcript} size="lg" className={`${asr?.transcript ? "ds-primary-button order-first" : "ds-secondary-button"} w-full sm:w-auto`}>{isAnalyzing ? <><LoaderCircle className="size-4 animate-spin" />正在分析…</> : <>{session.currentQuestionIndex + 1 === session.turns.length ? "完成并查看评分" : "确认并继续"}<ArrowRight className="size-4" /></>}</Button>
+              <Button onClick={confirmAnswer} disabled={savePending || isAnalyzing || !transcript.trim() || !asr?.transcript} size="lg" className={`${asr?.transcript ? "ds-primary-button order-first" : "ds-secondary-button"} w-full sm:w-auto`}>{savePending ? "正在保存…" : isAnalyzing ? <><LoaderCircle className="size-4 animate-spin" />正在分析…</> : <>{session.currentQuestionIndex + 1 === session.turns.length ? "完成并查看评分" : "确认并继续"}<ArrowRight className="size-4" /></>}</Button>
             </div>
           </div> : null}
         </div>

@@ -31,7 +31,9 @@ function hookHarness(file, exportName, extra = {}) {
   };
   const copy = new Proxy({}, { get: (_, key) => key === "retryingStatus" ? () => "retrying" : String(key) });
   const exports = {};
-  const modules = { ...extra.modules, ...extra.moduleFactory?.(react) };
+  // This legacy suite exercises guest recording/local state. Account persistence
+  // is tested separately by check-training-persistence and its real-DB suite.
+  const modules = { "@/lib/training-client": { openTraining: async snapshot => snapshot, saveTrainingAnswer: async () => {}, completeTraining: async () => {} }, ...extra.modules, ...extra.moduleFactory?.(react) };
   const jsx = (type, props) => ({ type, props });
   const context = {
     exports, require: (id) => id === "react" ? react : id === "react/jsx-runtime" ? { jsx, jsxs: jsx, Fragment: "fragment" } : modules[id] ?? (id.includes("i18n") ? { getUi: () => ({ practice: copy }) } : undefined),
@@ -328,6 +330,7 @@ try {
     }
     const confirm = button(tree, i === 9 ? "完成并查看评分" : "确认并继续");
     confirm(); confirm();
+    await new Promise((done) => setTimeout(done, 0));
     assert.equal(currentSession.currentQuestionIndex, i + 1, "Duplicate confirmation skipped a question");
     assert.equal(currentSession.turns[i].deliveryObservation.rawTranscript, `English answer ${i}`);
     assert.equal(currentSession.turns[i].soe.segments[0].pronAccuracy, 80);

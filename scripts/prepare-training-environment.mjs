@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { readFileSync,mkdirSync,writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { root,envId,assertAuthorizedEnvironment } from './data/cloud.mjs';
+import { applyBusinessMigration,trainingMigrationId,trainingBindingMigrationId,migrationSource } from './data/migrations.mjs';
+assert.equal(process.argv.length,2,'No environment override accepted');
+const settings=JSON.parse(readFileSync(path.join(root,'artifacts/local-env/auth.json'),'utf8'));
+assert.equal(settings.CLOUDBASE_ENV_ID,envId);assert.ok(settings.CLOUDBASE_PUBLISHABLE_KEY);assert.match(settings.ECLIPSAY_AUTH_COOKIE_SECRET,/^[a-f0-9]{64}$/i);
+const folder=path.join(root,'artifacts/g2-training');mkdirSync(folder,{recursive:true});
+const frozen=[trainingMigrationId,trainingBindingMigrationId].map(id=>migrationSource(id));
+for(const source of frozen)writeFileSync(path.join(folder,source.id+'-frozen.sql'),source.sql,{mode:0o600});
+writeFileSync(path.join(folder,'frozen-migrations.json'),JSON.stringify(frozen.map(({id,sha256})=>({id,sha256})),null,2));
+const environment=assertAuthorizedEnvironment();
+for(const source of frozen)assert.equal(migrationSource(source.id).sha256,source.sha256,'Migration changed after freeze');
+const migration=applyBusinessMigration(trainingMigrationId);
+const bindingMigration=applyBusinessMigration(trainingBindingMigrationId);
+const report={generatedAt:new Date().toISOString(),passed:true,environment,migration,bindingMigration,boundary:'Fixed authorized trial only; migration uses transaction, immutable checksum and uncertain-write ledger confirmation. No provider calls or email.'};
+mkdirSync(path.join(root,'artifacts/g2-training'),{recursive:true});writeFileSync(path.join(root,'artifacts/g2-training/environment.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));

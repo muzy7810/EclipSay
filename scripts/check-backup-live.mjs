@@ -50,7 +50,7 @@ try {
   localSql(restored, restoreSql(cloudPayload, migrations));
   // restoreSql compares every original row and full catalog inside the transaction before convergence.
   const cloudAfter = localJson(restored, `BEGIN; SET LOCAL TIME ZONE ${q(cloudPayload.snapshot.timeZone)}; ${snapshotSql()}; COMMIT;`);
-  for (const t of TABLES.filter(t => !['eclipsay_data.operations', 'eclipsay_quota_private.operations'].includes(t))) assert.deepEqual(cloudAfter.tables[t], cloudPayload.snapshot.tables[t]);
+  for (const t of TABLES.filter(t => !['eclipsay_data.operations', 'eclipsay_quota_private.operations', 'eclipsay_data.evaluations'].includes(t))) assert.deepEqual(cloudAfter.tables[t], cloudPayload.snapshot.tables[t]);
   assert.deepEqual(cloudAfter.catalog, cloudPayload.snapshot.catalog);
   assert.deepEqual(cloudAfter.migrations, cloudPayload.snapshot.migrations);
   assert.equal(localJson(restored, "SELECT count(*) FROM eclipsay_auth_private.sessions"), 0);
@@ -84,6 +84,9 @@ INSERT INTO eclipsay_data.training_sessions(id,owner_id,mode,training_language,d
 INSERT INTO eclipsay_data.operations(id,owner_id,session_id,kind,idempotency_key,request_digest,state) VALUES(${q(id.operation)},${owner},${q(id.session)},'synthetic','fixture-${index}',${q(requestDigest)},'running');
 INSERT INTO eclipsay_data.turns(id,owner_id,session_id,turn_index,question,confirmed_answer,question_source) VALUES(${q(id.turn)},${owner},${q(id.session)},0,'Synthetic question','Synthetic answer','synthetic');
 INSERT INTO eclipsay_data.evaluations(id,owner_id,session_id,operation_id,rubric_version,prompt_version,model_version) VALUES(${q(id.evaluation)},${owner},${q(id.session)},${q(id.operation)},'fixture','fixture','fixture');
+INSERT INTO eclipsay_data.training_mutations(owner_id,idempotency_key,request_digest,session_id,response) VALUES(${owner},'restore-mutation-${index}',${q(requestDigest)},${q(id.session)},'{"deleted":true}');
+UPDATE eclipsay_data.training_sessions SET client_state='{"restore":true}' WHERE id=${q(id.session)};
+UPDATE eclipsay_data.evaluations SET execution_token=${q(randomUUID())},input_version=1 WHERE id=${q(id.evaluation)};
 INSERT INTO eclipsay_data.product_events(owner_id,session_id,kind,is_test) VALUES(${owner},${q(id.session)},'session_started',true);`;
   }
   for (const [index, state] of ['reserved', 'running', 'unknown', 'succeeded'].entries()) {
@@ -96,8 +99,11 @@ INSERT INTO eclipsay_data.product_events(owner_id,session_id,kind,is_test) VALUE
   assert.ok(fixturePayload.snapshot.tables['eclipsay_data.profiles'].rows.every(row => row.includes('9007199254740993')));
   const target = fresh(); localSql(target, restoreSql(openBackup(seal(fixturePayload, key), key), migrations));
   const after = snapshot(target);
-  for (const t of TABLES.filter(t => !['eclipsay_data.operations', 'eclipsay_quota_private.operations'].includes(t))) assert.deepEqual(after.tables[t], fixturePayload.snapshot.tables[t]);
+  for (const t of TABLES.filter(t => !['eclipsay_data.operations', 'eclipsay_quota_private.operations', 'eclipsay_data.evaluations'].includes(t))) assert.deepEqual(after.tables[t], fixturePayload.snapshot.tables[t]);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.operations WHERE state='unknown'"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.evaluations WHERE status='failed' AND error_code='EVALUATION_UNKNOWN' AND execution_token IS NOT NULL AND input_version=1"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_mutations WHERE response->>'deleted'='true'"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_sessions WHERE client_state->>'restore'='true'"), 2);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_quota_private.operations WHERE state='unknown'"), 3);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_quota_private.operations WHERE state='succeeded' AND sealed_result='syntheticciphertext'"), 1);
   report.fixtureManifest = fixturePayload.manifest;

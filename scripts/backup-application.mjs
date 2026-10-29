@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, lstatSync, realpath
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { root, assertAuthorizedEnvironment, jsonScalar } from './data/cloud.mjs';
-import { makeBackup, snapshotSql, readMigrations, seal, openBackup, restoreSql, TABLES } from './backup/core.mjs';
+import { makeBackup, snapshotSql, readMigrations, seal, openBackup, restoreSql } from './backup/core.mjs';
 import { ensureLocal, createDatabase, localSql, localJson, dropDatabase, stopLocal } from './backup/local.mjs';
 
 const command=process.argv[2];
@@ -36,7 +36,7 @@ try {
     const name='backup-'+new Date().toISOString().replaceAll(/[:.]/g,'-')+'-'+randomBytes(4).toString('hex')+'.eclipbackup';
     writeFileSync(path.join(folder,name),envelope,{flag:'wx',mode:0o600});
     report.backupFile='artifacts/backups/'+name;report.ciphertextSha256=createHash('sha256').update(envelope).digest('hex');
-    report.tableCounts=Object.fromEntries(TABLES.map(t=>[t,payload.manifest[t].count]));
+    report.tableCounts=Object.fromEntries(Object.entries(payload.manifest).map(([t,m])=>[t,m.count]));
     report.migrations=payload.migrations;report.snapshotCapturedAt=payload.snapshot.capturedAt;
     report.boundary='Application snapshot only; no CloudBase-managed identities/passwords or private BFF sessions/recoveries. Backup key is separate and never exported.';
   } else {
@@ -51,7 +51,7 @@ try {
     report.authSessionsRestored=0;report.rawRowsAndCatalogVerifiedInRestoreTransaction=true;
     report.unresolvedQuotaOperations=localJson(db,"SELECT to_jsonb(count(*)) FROM eclipsay_quota_private.operations WHERE state IN ('reserved','running')");
     assert.equal(report.unresolvedQuotaOperations,0);
-    report.tableCounts=Object.fromEntries(TABLES.map(t=>[t,payload.manifest[t].count]));
+    report.tableCounts=Object.fromEntries(Object.entries(payload.manifest).map(([t,m])=>[t,m.count]));
     report.backupFile=prior.backupFile;report.snapshotCapturedAt=payload.snapshot.capturedAt;
     report.boundary='Real PG17 isolated local application restore; local auth.uid fixture does not emulate or restore CloudBase Auth. Ongoing operations become unknown without quota refunds.';
   }
