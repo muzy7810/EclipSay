@@ -6,11 +6,15 @@ import path from 'node:path';
 
 export const MAX_BYTES = 4 * 1024 * 1024;
 export const SOURCE_ENV_ID = 'fresh-bird-d9gul4kvh7a8b733f';
-export const TABLES = Object.freeze([
+export const LEGACY_TABLES = Object.freeze([
   ...['profiles','training_profiles','source_fragments','training_sessions','operations','turns','evaluations','product_events'].map(t=>`eclipsay_data.${t}`),
   ...['gate','policies','buckets','operations'].map(t=>`eclipsay_quota_private.${t}`),
 ]);
-const IDS = ['001_auth_sessions','002_business_foundation','003_ownership_actions','004_shared_quota','005_quota_running_lease'];
+export const TABLES = Object.freeze([...LEGACY_TABLES, 'eclipsay_data.training_mutations']);
+const LEGACY_IDS = ['001_auth_sessions','002_business_foundation','003_ownership_actions','004_shared_quota','005_quota_running_lease'];
+const IDS = [...LEGACY_IDS,'006_training_lifecycle','007_training_plan_binding'];
+const payloadTables = p => p.version === 1 ? LEGACY_TABLES : TABLES;
+const payloadMigrations = (p, migrations=readMigrations()) => p.version === 1 ? migrations.filter(m=>LEGACY_IDS.includes(m.id)) : migrations;
 const ROOT = fileURLToPath(new URL('../../',import.meta.url));
 const localGuard = `DO $backup_local$ BEGIN IF current_database() !~ '^eclipsay_restore_[a-f0-9]{16}$' THEN RAISE EXCEPTION 'Isolated local restore database required'; END IF; END $backup_local$;`;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -40,27 +44,29 @@ export function catalogSql() {
 export function snapshotSql() {
   return `SELECT jsonb_build_object('version',1,'timeZone',current_setting('TimeZone'),'postgresVersion',current_setting('server_version_num'),'capturedAt',statement_timestamp(),'migrations',(SELECT jsonb_agg(to_jsonb(v) ORDER BY id) FROM eclipsay_migrations.versions v),'tables',jsonb_build_object(${TABLES.map(t=>`${lit(t)},jsonb_build_object('rows',(SELECT COALESCE(jsonb_agg(raw ORDER BY raw COLLATE "C"),'[]'::jsonb) FROM (SELECT to_jsonb(r)::text raw FROM ${t} r) s))`).join(',')}),'catalog',(${catalogSql()}))`;
 }
-function validateMigrations(migrations) {
-  assert.deepEqual(migrations.map(m=>m.id),IDS);
+function validateMigrations(migrations,legacy=false) {
+  assert.deepEqual(migrations.map(m=>m.id),legacy?LEGACY_IDS:IDS);
   for(const m of migrations) assert.equal(hash(m.sql),m.sha256,'Migration hash mismatch');
 }
-function validateSnapshot(snapshot,migrations) {
+function validateSnapshot(snapshot,migrations,tables=TABLES) {
   assert.equal(snapshot.version,1); assert.equal(typeof snapshot.timeZone,'string');
   assert.ok(Number(snapshot.postgresVersion)>=170000 && Number(snapshot.postgresVersion)<180000,'PG17 required');
-  assert.deepEqual(Object.keys(snapshot.tables).sort(),[...TABLES].sort());
+  assert.deepEqual(Object.keys(snapshot.tables).sort(),[...tables].sort());
   assert.ok(snapshot.catalog && typeof snapshot.catalog==='object');
-  assert.deepEqual(snapshot.migrations.map(m=>m.id).sort(),IDS.slice(1).sort());
+  assert.deepEqual(snapshot.migrations.map(m=>m.id).sort(),migrations.slice(1).map(m=>m.id).sort());
   for(const m of snapshot.migrations) assert.equal(m.sha256,migrations.find(x=>x.id===m.id)?.sha256,'Ledger hash mismatch');
-  for(const t of TABLES) { assert.ok(Array.isArray(snapshot.tables[t].rows)); for(const row of snapshot.tables[t].rows) { assert.equal(typeof row,'string'); const v=JSON.parse(row); assert.ok(v && !Array.isArray(v) && typeof v==='object'); } }
+  for(const t of tables) { assert.ok(Array.isArray(snapshot.tables[t].rows)); for(const row of snapshot.tables[t].rows) { assert.equal(typeof row,'string'); const v=JSON.parse(row); assert.ok(v && !Array.isArray(v) && typeof v==='object'); } }
 }
-export function makeBackup(snapshot,migrations=readMigrations()) {
-  validateMigrations(migrations); validateSnapshot(snapshot,migrations);
-  const payload={format:'eclipsay-application-backup',version:1,sourceEnvId:SOURCE_ENV_ID,snapshot, migrations:migrations.map(({id,sha256})=>({id,sha256})),manifest:Object.fromEntries(TABLES.map(t=>[t,{count:snapshot.tables[t].rows.length,sha256:hash(JSON.stringify(snapshot.tables[t].rows))}])),catalogSha256:hash(canonical(snapshot.catalog))};
+export function makeBackup(snapshot,migrations=readMigrations(),version=2) {
+  assert.ok([1,2].includes(version));
+  const tables=version===1?LEGACY_TABLES:TABLES;
+  validateMigrations(migrations,version===1); validateSnapshot(snapshot,migrations,tables);
+  const payload={format:'eclipsay-application-backup',version,sourceEnvId:SOURCE_ENV_ID,snapshot, migrations:migrations.map(({id,sha256})=>({id,sha256})),manifest:Object.fromEntries(tables.map(t=>[t,{count:snapshot.tables[t].rows.length,sha256:hash(JSON.stringify(snapshot.tables[t].rows))}])),catalogSha256:hash(canonical(snapshot.catalog))};
   bounded(JSON.stringify(payload)); return payload;
 }
 function validatePayload(p,migrations=readMigrations()) {
-  assert.equal(p.format,'eclipsay-application-backup'); assert.equal(p.version,1); assert.equal(p.sourceEnvId,SOURCE_ENV_ID);
-  const expected=makeBackup(p.snapshot,migrations); assert.deepEqual(p.migrations,expected.migrations); assert.deepEqual(p.manifest,expected.manifest); assert.equal(p.catalogSha256,expected.catalogSha256); return p;
+  assert.equal(p.format,'eclipsay-application-backup'); assert.ok([1,2].includes(p.version)); assert.equal(p.sourceEnvId,SOURCE_ENV_ID);
+  const expected=makeBackup(p.snapshot,payloadMigrations(p,migrations),p.version); assert.deepEqual(p.migrations,expected.migrations); assert.deepEqual(p.manifest,expected.manifest); assert.equal(p.catalogSha256,expected.catalogSha256); return p;
 }
 function backupKey(key) { assert.ok(Buffer.isBuffer(key) || key instanceof Uint8Array,'Backup key must be bytes'); assert.equal(key.length,32,'Backup key must be 32 bytes'); return key; }
 export function seal(payload,key) {
@@ -77,16 +83,18 @@ export function openBackup(envelope,key) {
 }
 export function verifyRestoredSql(payload) {
   validatePayload(payload);
-  const serialized=JSON.stringify(payload);
+  const serialized=JSON.stringify(payload), tables=payloadTables(payload);
   let delimiter;
   do { delimiter=`$backup_verify_${randomBytes(16).toString('hex')}$`; } while(serialized.includes(delimiter));
-  return `${localGuard}\nDO ${delimiter} BEGIN ${TABLES.map(t=>`IF (SELECT COALESCE(jsonb_agg(raw ORDER BY raw COLLATE "C"),'[]'::jsonb) FROM (SELECT to_jsonb(r)::text raw FROM ${t} r) q) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.tables[t].rows))}::jsonb THEN RAISE EXCEPTION 'Backup row verification failed: ${t}'; END IF;`).join('\n')} IF (SELECT jsonb_agg(to_jsonb(v) ORDER BY id) FROM eclipsay_migrations.versions v) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.migrations))}::jsonb THEN RAISE EXCEPTION 'Backup ledger verification failed'; END IF; IF (${catalogSql()}) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.catalog))}::jsonb THEN RAISE EXCEPTION 'Backup catalog verification failed'; END IF; END ${delimiter};`;
+  return `${localGuard}\nDO ${delimiter} BEGIN ${tables.map(t=>`IF (SELECT COALESCE(jsonb_agg(raw ORDER BY raw COLLATE "C"),'[]'::jsonb) FROM (SELECT to_jsonb(r)::text raw FROM ${t} r) q) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.tables[t].rows))}::jsonb THEN RAISE EXCEPTION 'Backup row verification failed: ${t}'; END IF;`).join('\n')} IF (SELECT jsonb_agg(to_jsonb(v) ORDER BY id) FROM eclipsay_migrations.versions v) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.migrations))}::jsonb THEN RAISE EXCEPTION 'Backup ledger verification failed'; END IF; IF (${catalogSql()}) IS DISTINCT FROM ${lit(JSON.stringify(payload.snapshot.catalog))}::jsonb THEN RAISE EXCEPTION 'Backup catalog verification failed'; END IF; END ${delimiter};`;
 }
-export function convergeSql() {
-  return `${localGuard}\nUPDATE eclipsay_quota_private.operations SET state='unknown',lease_until=NULL,sealed_result=NULL,cache_expires_at=NULL WHERE state IN ('reserved','running');\nUPDATE eclipsay_data.operations SET state='unknown' WHERE state IN ('reserved','running');`;
+export function convergeSql(includeTraining=true) {
+  return `${localGuard}\nUPDATE eclipsay_quota_private.operations SET state='unknown',lease_until=NULL,sealed_result=NULL,cache_expires_at=NULL WHERE state IN ('reserved','running');\nUPDATE eclipsay_data.operations SET state='unknown' WHERE state IN ('reserved','running');${includeTraining ? "\nUPDATE eclipsay_data.evaluations SET status='failed',error_code='EVALUATION_UNKNOWN',updated_at=clock_timestamp() WHERE status='pending';" : ''}`;
 }
 export function restoreSql(payload,migrations=readMigrations()) {
   validatePayload(payload,migrations);
+  migrations=payloadMigrations(payload,migrations);
+  const tables=payloadTables(payload);
   const body=migrations.map(m=>m.id===IDS[0]?m.sql.replace(/^([\s\S]*?)\bBEGIN;\s*/,'$1').replace(/COMMIT;\s*$/,''):m.sql).join('\n');
   return `BEGIN;\n${localGuard}\nSET LOCAL standard_conforming_strings=on;\nSET LOCAL TIME ZONE ${lit(payload.snapshot.timeZone)};
 DO $backup_empty$ BEGIN IF current_setting('server_version_num')::integer NOT BETWEEN 170000 AND 179999 THEN RAISE EXCEPTION 'PG17 required'; END IF; IF EXISTS(SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public','auth','information_schema') AND nspname !~ '^pg_') OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','auth')) OR EXISTS(SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname IN ('public','auth')) OR EXISTS(SELECT 1 FROM pg_extension WHERE extname<>'plpgsql') OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','auth') AND NOT(n.nspname='auth' AND p.proname='uid' AND pg_get_function_identity_arguments(p.oid)='')) THEN RAISE EXCEPTION 'Restore requires empty isolated application database'; END IF; END $backup_empty$;
@@ -97,11 +105,11 @@ CREATE TABLE eclipsay_migrations.versions(id text PRIMARY KEY,sha256 text NOT NU
 ALTER TABLE eclipsay_migrations.versions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE eclipsay_migrations.versions FROM PUBLIC,anon,authenticated;
 INSERT INTO eclipsay_migrations.versions SELECT * FROM jsonb_populate_recordset(NULL::eclipsay_migrations.versions,${lit(JSON.stringify(payload.snapshot.migrations))}::jsonb);
-${TABLES.map(t=>`ALTER TABLE ${t} DISABLE TRIGGER USER;`).join('\n')}
+${tables.map(t=>`ALTER TABLE ${t} DISABLE TRIGGER USER;`).join('\n')}
 DELETE FROM eclipsay_quota_private.policies;
-${TABLES.map(t=>`INSERT INTO ${t} SELECT * FROM jsonb_populate_recordset(NULL::${t},${lit('['+payload.snapshot.tables[t].rows.join(',')+']')}::jsonb);`).join('\n')}
-${TABLES.map(t=>`ALTER TABLE ${t} ENABLE TRIGGER USER;`).join('\n')}
+${tables.map(t=>`INSERT INTO ${t} SELECT * FROM jsonb_populate_recordset(NULL::${t},${lit('['+payload.snapshot.tables[t].rows.join(',')+']')}::jsonb);`).join('\n')}
+${tables.map(t=>`ALTER TABLE ${t} ENABLE TRIGGER USER;`).join('\n')}
 ${verifyRestoredSql(payload)}
-${convergeSql()}
+${convergeSql(payload.version===2)}
 COMMIT;`;
 }

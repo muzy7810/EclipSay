@@ -34,6 +34,9 @@
     "backup:create": "node scripts/backup-application.mjs create",
     "backup:drill": "node scripts/backup-application.mjs drill",
     "check:backup": "node scripts/check-backup-foundation.mjs",
+    "check:training": "node scripts/check-training-persistence.mjs",
+    "check:training:live": "node scripts/check-training-persistence-live.mjs",
+    "env:training:prepare": "node scripts/prepare-training-environment.mjs",
     "check:backup:live": "node scripts/check-backup-live.mjs"
   },
   "dependencies": {

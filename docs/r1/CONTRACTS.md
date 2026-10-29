@@ -71,3 +71,20 @@
 ## 决策边界
 
 G0 固定业务契约及测试要求。G1 允许根据实际授权的数据库、身份服务选择适配器及表名；不得自行付费、把 Cloudflare 示例直接当 EdgeOne 已有服务、用测试用户替代真实认证，或改变数据公开范围。契约修订须记录原因并更新受影响验收用例。
+
+## G2 实现补充（2026-10-29）
+
+上述目标契约的 G2 接口按现有五模式页面结构落地为以下正文；未列出的 G3–G5 接口仍不代表已实现。
+
+- 创建：POST /api/training-sessions，正文 {snapshot}。服务端白名单校验页面状态，移除未确认回答和评分材料，返回服务端会话ID。
+- 保存回答：PUT /api/training-sessions/:id/turns/:index，正文 {expectedVersion,snapshot}。只确认指定轮次；已保存回答与题目不可被后续快照覆盖。
+- 完成：POST /api/training-sessions/:id/complete，正文 {expectedVersion,snapshot}。完成与评分分离；演讲保留原有可提前结束追问的行为。
+- 删除：DELETE /api/training-sessions/:id，正文 {expectedVersion}。返回{id,deleted}并保留版本校验；同属主已删除记录可幂等删除，其他身份统一404。
+- 导入：POST /api/training-sessions/import，正文 {snapshot}。界面需主动确认，稳定导入键按当前身份与本地记录标识生成；不导入游客评分或声学评分声明。
+- 列表：GET /api/training-sessions?mode=&limit=&beforeCreatedAt=&beforeId=。使用创建时间及ID组成稳定游标。
+- 详情：GET /api/training-sessions/:id。统一训练响应 data={session,snapshot,turns,evaluations}；列表 data={items,nextCursor}。确认回答以turn表为准，snapshot只承担页面恢复。
+- 评分：POST /api/training-sessions/:id/evaluation，正文 {expectedVersion}。只读取数据库保存材料，执行凭据不返回浏览器；pending返回202，其余状态与可用结果返回详情。明确失败可显式重试；超时/不确定结果记录EVALUATION_UNKNOWN且禁止自动或换键重发。成功结果直接复用。
+
+所有训练写操作要求Idempotency-Key，重复同请求复用结果，异正文409。mutation账本删除后只保留无材料墓碑及摘要，防止旧创建请求让记录复活。
+
+账号IELTS评分仅采用已保存文本：浏览器提供的SOE数值没有服务端签发的证据关联，因此不参与可信发音评分，pronunciation.band和overallBand为null。保留三项文本反馈与各自1–9量纲；普通模式保留自身评分结构。原游客评分接口兼容保留。未保存音频无法恢复。

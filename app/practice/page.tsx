@@ -13,6 +13,8 @@ import { getBasicFrameworkCopy } from "@/lib/frameworks/basic-english";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 import { paidOperationKey } from "@/lib/paid-operation";
 
+import { openTraining, saveTrainingAnswer, completeTraining } from "@/lib/training-client";
+
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
 export default function PracticePage() {
@@ -23,6 +25,8 @@ export default function PracticePage() {
   const [recordingDurationMs, setRecordingDurationMs] = useState(0);
   const [recordingWarning, setRecordingWarning] = useState("");
   const [aiError, setAiError] = useState("");
+  const [savePending, setSavePending] = useState(false);
+  const [startupError, setStartupError] = useState("");
   const [isChangingQuestion, setIsChangingQuestion] = useState(false);
   const [isStoppingRecording, setIsStoppingRecording] = useState(false);
   const trainingLanguage = session?.trainingLanguage ?? session?.language ?? "zh";
@@ -83,18 +87,7 @@ export default function PracticePage() {
     </div>
   </div> : null;
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-    const current = loadSession();
-    if (!current) { window.location.href = "/"; return; }
-    if (current.stage === "complete") { window.location.assign("/feedback"); return; }
-    setSession(current);
-    setSeconds(getModeConfig(current.mode).preparationSeconds);
-    automaticStartAttemptedRef.current = false;
-    setStage("preparing");
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+
 
   const beginRecording = useCallback(async () => {
     if (recordingStartPendingRef.current || operations.pending || (stage !== "preparing" && stage !== "recorded")) return;
@@ -232,6 +225,7 @@ export default function PracticePage() {
     setAiError("");
     try {
     if (currentRound >= answered.followUpCount) {
+      await completeTraining({ ...answered, stage: "complete" });
       saveSession({ ...answered, stage: "complete" });
       window.location.assign("/feedback");
       return;
@@ -267,6 +261,7 @@ export default function PracticePage() {
         if (!operation.isCurrent()) return;
         if (response.ok && answered.mode === "speech" && result.shouldAsk === false) {
           const completed = { ...answered, followUpCount: currentRound, stage: "complete" as const };
+          await completeTraining(completed);
           saveSession(completed);
           window.location.assign("/feedback");
           return;
@@ -308,7 +303,7 @@ export default function PracticePage() {
 
 
   async function confirmAnswer() {
-    if (!session || stage !== "recorded" || operations.pending || confirmedTurnRef.current === currentTurn) return;
+    if (!session || savePending || stage !== "recorded" || operations.pending || confirmedTurnRef.current === currentTurn) return;
     const recognizedAnswer = transcript.trim();
     if (!recognizedAnswer) return;
     confirmedTurnRef.current = currentTurn ?? null;
@@ -325,25 +320,47 @@ export default function PracticePage() {
         ? { ...turn, answer: recognizedAnswer, deliveryObservation: observation }
         : turn),
     };
-    try { saveSession(answered); } catch {
+    setSavePending(true);
+    try { await saveTrainingAnswer(answered, currentRound); saveSession(answered); } catch (error) {
       confirmedTurnRef.current = null;
-      setRecordingWarning(trainingLanguage === "en" ? "Your answer could not be saved. Please try again." : "回答保存失败，请重试。");
+      setRecordingWarning(`尚未保存：${error instanceof Error ? error.message : "回答保存失败，请重试。"}`);
+      setSavePending(false);
       return;
     }
+    setSavePending(false);
     reset(); resetTranscription();
     setStage("thinking");
     setSession(answered);
     await continueAfterAnswer(answered, currentRound);
   }
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void (async () => {
+    const local = loadSession();
+    if (!local) { window.location.href = "/"; return; }
+    const current = await openTraining(local) as PracticeSession;
+    saveSession(current);
+    if (!current) { window.location.href = "/"; return; }
+    if (current.stage === "complete") { window.location.assign("/feedback"); return; }
+    setSession(current);
+    setSeconds(getModeConfig(current.mode).preparationSeconds);
+    automaticStartAttemptedRef.current = false;
+    setStage("preparing");
+    if (current.turns[current.round]?.answer?.trim()) await continueAfterAnswer(current, current.round);
+    })().catch((error) => setStartupError(error instanceof Error ? error.message : "训练载入失败，请重试。")); }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const displayTime = useMemo(() => `${String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:${String(recordingSeconds % 60).padStart(2, "0")}`, [recordingSeconds]);
   const reviewNeedsNewRecording = !!recordingWarning && !audioBlob?.size && !transcript.trim();
   const reviewNeedsTranscriptionRetry = !!transcriptionError && !!audioBlob?.size && !transcript.trim();
+  if (startupError) return <main className="ds-v1 p-8"><p role="alert">{startupError}</p><a href="/history">查看训练历史</a><button onClick={() => window.location.reload()}>重新载入</button></main>;
   if (!session || stage === "loading") return <main className="ds-v1 grid min-h-screen place-items-center px-4 text-sm text-muted-foreground" aria-live="polite"><div className="text-center"><LoaderCircle className="mx-auto mb-3 size-6 animate-spin text-primary" />{t.practice.loading}</div></main>;
 
   return (
     <main className="ds-v1 training-page min-h-screen px-4 pb-10 pt-4 sm:px-8 sm:pt-6">
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-3xl flex-col">
+        <a href="/history" className="mb-3 text-sm text-primary">训练历史</a>
         <header className="flex items-center justify-between gap-3 border-b border-border pb-3">
           <Button variant="ghost" className="-ml-3 text-muted-foreground hover:text-foreground" onClick={() => window.location.href = "/"}><ArrowLeft />{t.practice.exit}</Button>
           <div className="flex min-w-0 items-center gap-2 text-right"><span className="truncate text-sm font-medium text-muted-foreground">{modeCopy.name}</span><span className="shrink-0 text-xs font-semibold text-foreground">{t.practice.round(session.round + 1, totalRounds)}</span></div>
@@ -419,11 +436,11 @@ export default function PracticePage() {
                 <textarea id="transcript" value={transcript} onChange={(event) => setTranscript(event.target.value)} placeholder={transcriptionSupported ? t.practice.transcriptPlaceholder : t.practice.transcriptManualPlaceholder} className="mt-2 min-h-32 w-full resize-y rounded-lg border border-input bg-[var(--ds-surface-subtle)] px-4 py-3 text-base leading-7 text-foreground outline-none focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary/15" />
                 {transcriptionError && <p role="alert" className="mt-3 text-sm leading-6 text-[var(--ds-warning)]">{transcriptionError}</p>}
                 {audioUrl && <div className="mt-5"><p className="flex items-center gap-2 text-sm font-medium text-muted-foreground"><FileAudio className="size-4" />{t.practice.audioReview}</p><audio className="mt-2 w-full max-w-full" controls preload="metadata" src={audioUrl}>{t.practice.audioUnsupported}</audio></div>}
-                {!audioUrl && recordingWarning && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{recordingWarning}</p>}
+                {recordingWarning && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{recordingWarning}</p>}
                 <p className="mt-4 text-xs leading-5 text-muted-foreground">{t.practice.recordingNotice}</p>
               </div>
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                {!reviewNeedsNewRecording && !reviewNeedsTranscriptionRetry ? <Button onClick={confirmAnswer} disabled={!transcript.trim()} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><Check />{t.practice.confirmContinue}</Button> : null}
+                {!reviewNeedsNewRecording && !reviewNeedsTranscriptionRetry ? <Button onClick={confirmAnswer} disabled={savePending || !transcript.trim()} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><Check />{savePending ? "正在保存…" : t.practice.confirmContinue}</Button> : null}
                 <Button onClick={recordAgain} variant={reviewNeedsNewRecording ? "default" : "outline"} size="lg" className={`${reviewNeedsNewRecording ? "ds-primary-button" : "ds-secondary-button"} w-full px-6 sm:w-auto`}><RotateCcw />{t.practice.recordAgain}</Button>
                 {transcriptionError && audioBlob?.size ? <Button onClick={retryTranscription} variant={reviewNeedsTranscriptionRetry ? "default" : "ghost"} size="lg" className={`${reviewNeedsTranscriptionRetry ? "ds-primary-button" : "text-muted-foreground"} w-full sm:w-auto`}><WandSparkles />{t.practice.retryRecognition}</Button> : null}
               </div>

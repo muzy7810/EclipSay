@@ -314,6 +314,7 @@ export default function AccountPage() {
                 <h1 id="account-title" className="break-words text-2xl font-semibold leading-8 tracking-tight">你好，{user.displayName}</h1>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">你已登录，可以返回首页继续练习。</p>
                 <div className="mt-7 flex flex-col gap-3">
+                  <Button asChild variant="outline" className="w-full"><Link href="/history">训练历史与游客记录导入</Link></Button>
                   <Button asChild className="w-full ds-primary-button"><Link href="/">返回训练<ArrowRight aria-hidden="true" className="size-4" /></Link></Button>
                   <Button type="button" variant="outline" className="w-full" disabled={pending} onClick={logout}>{pending ? busyIcon : <LogOut aria-hidden="true" className="size-4" />}{pending ? "正在退出…" : "退出登录"}</Button>
                 </div>
