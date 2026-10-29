@@ -11,6 +11,7 @@ import { getDifficultyCopy, getModeCopy, getUi } from "@/lib/i18n";
 import { getFramework } from "@/lib/frameworks";
 import { getBasicFrameworkCopy } from "@/lib/frameworks/basic-english";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
+import { paidOperationKey } from "@/lib/paid-operation";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
@@ -244,7 +245,7 @@ export default function PracticePage() {
         const response = await fetch("/api/follow-up", {
           signal: operation.signal,
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`follow-up:${answered.id}:${answered.turns.length}`) },
           body: JSON.stringify({
             mode: answered.mode,
             difficulty: answered.difficulty,

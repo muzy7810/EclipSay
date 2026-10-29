@@ -60,6 +60,7 @@ function answerSeconds(part: IeltsTurn["part"]) {
 }
 
 export default function IeltsPracticePage() {
+  const pronunciationKeys = useRef(new WeakMap<Blob, string>());
   const router = useRouter();
   const [session, setSession] = useState<IeltsPracticeSession | null>(null);
   const [stage, setStage] = useState<Stage>("loading");
@@ -166,13 +167,15 @@ export default function IeltsPracticePage() {
       if (!operation.isCurrent() || operation.signal.aborted) return;
       const convertedAt = performance.now();
       const pronunciationController = new AbortController();
+      let pronunciationKey = pronunciationKeys.current.get(blob);
+      if (!pronunciationKey) { pronunciationKey = crypto.randomUUID();pronunciationKeys.current.set(blob, pronunciationKey); }
       // Free-speaking evaluation does not depend on the recognized text.
       // Start both requests together, and expose the transcript as soon as it is ready.
       const pronunciationTask = (async () => {
         try {
           const soeForm = new FormData();
           soeForm.append("audio", wav, "ielts-answer.wav");
-          const response = await fetch("/api/soe-poc", { method: "POST", body: soeForm, signal: AbortSignal.any([operation.signal, pronunciationController.signal]) });
+          const response = await fetch("/api/soe-poc", { method: "POST", headers: { "Idempotency-Key": pronunciationKey }, body: soeForm, signal: AbortSignal.any([operation.signal, pronunciationController.signal]) });
           const data = await response.json().catch(() => ({})) as SoeResult;
           if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
           const summary = summarizeSoe(data);

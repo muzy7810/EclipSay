@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
+import { quotaOffline } from "./quota/offline.mjs";
 
 const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true, hmr: false } });
 const originalFetch = globalThis.fetch;
+const quota = quotaOffline();
 const variables = ["DEEPSEEK_API_KEY", "TENCENT_SOE_POC_ENABLED", "TENCENT_ASR_APP_ID", "TENCENT_ASR_SECRET_ID", "TENCENT_ASR_SECRET_KEY"];
 const previous = variables.map((name) => process.env[name]);
 variables.forEach((name) => { process.env[name] = name === "TENCENT_SOE_POC_ENABLED" ? "1" : "test-only"; });
@@ -11,7 +13,7 @@ let providerCalls = 0;
 const checks = [];
 function request(path, body, options = {}) {
   return new Request(`http://localhost/api/${path}`, { method: "POST", ...options,
-    headers: { "Content-Type": "application/json", "x-real-ip": `test-${sequence++}`, ...options.headers },
+    headers: { "Content-Type": "application/json", Origin: "http://localhost", "x-real-ip": `test-${sequence++}`, ...options.headers },
     body: JSON.stringify(body) });
 }
 try {
@@ -125,11 +127,13 @@ try {
   checks.push("corrupt/blocked optional topic storage cannot block training; full mock retains distinct Part 1 topics; third speech fallback exists");
 
   const turns = [{ question: "Tell me about learning something new.", answer: "I learned to cook using a video and tested the recipe twice." }];
-  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: turns[0].question } }] });
-  assert.equal((await routes["follow-up"](request("follow-up", { mode: "defense", turns, language: "en" }))).status, 502);
-  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: "What did you learn? How did you learn it?" } }] });
-  assert.equal((await routes["follow-up"](request("follow-up", { mode: "defense", turns, language: "en" }))).status, 502);
-  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: "What did you change after testing the recipe?" } }] });
+  globalThis.fetch = quota.fetch(async () => Response.json({ choices: [{ message: { content: turns[0].question } }] }));
+  let rejected = await routes["follow-up"](request("follow-up", { mode: "defense", turns, language: "en" }));
+  assert.equal(rejected.status, 409);assert.equal((await rejected.json()).code, "QUOTA_UNKNOWN");
+  globalThis.fetch = quota.fetch(async () => Response.json({ choices: [{ message: { content: "What did you learn? How did you learn it?" } }] }));
+  rejected = await routes["follow-up"](request("follow-up", { mode: "defense", turns, language: "en" }));
+  assert.equal(rejected.status, 409);assert.equal((await rejected.json()).code, "QUOTA_UNKNOWN");
+  globalThis.fetch = quota.fetch(async () => Response.json({ choices: [{ message: { content: "What did you change after testing the recipe?" } }] }));
   assert.equal((await routes["follow-up"](request("follow-up", { mode: "defense", turns, language: "en" }))).status, 200);
   checks.push("repeated and multi-question follow-ups rejected; grounded single question accepted");
 
@@ -143,11 +147,11 @@ try {
     let opened;
     const started = new Promise((resolve) => { opened = resolve; });
     let upstreamSignal;
-    globalThis.fetch = async (_url, init) => new Promise((_resolve, reject) => {
+    globalThis.fetch = quota.fetch(async (_url, init) => new Promise((_resolve, reject) => {
       upstreamSignal = init.signal;
       init.signal.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")), { once: true });
       opened();
-    });
+    }));
     const pending = routes[path](request(path, body, { signal: controller.signal }));
     await started; controller.abort(); await pending;
     assert.equal(upstreamSignal.aborted, true);
@@ -156,6 +160,7 @@ try {
   console.log(JSON.stringify({ passed: checks.length, checks, boundary: "Simulated providers; no real service calls or network attacks." }, null, 2));
 } finally {
   globalThis.fetch = originalFetch;
+  quota.restore();
   variables.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; });
   await server.close();
 }

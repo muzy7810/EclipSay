@@ -38,6 +38,7 @@ function wait(delayMs: number) {
 export function useSpeechTranscription(trainingLanguage: Language = "zh") {
   const activeControllerRef = useRef<AbortController | null>(null);
   const sessionIdRef = useRef(0);
+  const audioOperationKeys = useRef(new WeakMap<Blob, string>());
   const [isSupported, setIsSupported] = useState(true);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [transcript, setTranscript] = useState("");
@@ -110,6 +111,8 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
       return false;
     }
 
+    let idempotencyKey = audioOperationKeys.current.get(audio);
+    if (!idempotencyKey) { idempotencyKey = crypto.randomUUID();audioOperationKeys.current.set(audio, idempotencyKey); }
     for (let attempt = 0; attempt <= MAX_AUTOMATIC_RETRIES; attempt += 1) {
       if (sessionId !== sessionIdRef.current) return false;
       if (attempt > 0) {
@@ -136,7 +139,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
           mimeType: wav.type,
           startedAt: new Date(requestStartedAt).toISOString(),
         });
-        const response = await fetch("/api/transcription", { method: "POST", body: formData, signal: controller.signal });
+        const response = await fetch("/api/transcription", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: formData, signal: controller.signal });
         const result = await response.json().catch(() => ({ error: text.transcriptionFailed })) as TranscriptionResponse;
         debugTranscription("request completed", {
           attempt: attempt + 1,
@@ -147,7 +150,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
         });
         if (!response.ok || !result.transcript?.trim()) {
           const error = new Error(trainingLanguage === "en" ? text.transcriptionFailed : result.error || text.transcriptionFailed) as Error & { retryable?: boolean };
-          error.retryable = typeof result.retryable === "boolean" ? result.retryable : response.status >= 500;
+          error.retryable = result.retryable === true;
           throw error;
         }
         if (sessionId !== sessionIdRef.current) return false;
@@ -169,7 +172,7 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
           soeForm.append("audio", wav, "answer.wav");
           activeControllerRef.current = controller;
           const soeTimeout = window.setTimeout(() => controller.abort(), 90_000);
-          void fetch("/api/soe-poc", { method: "POST", body: soeForm, signal: controller.signal })
+          void fetch("/api/soe-poc", { method: "POST", headers: { "Idempotency-Key": `${idempotencyKey}:soe` }, body: soeForm, signal: controller.signal })
             .then(async (soeResponse) => {
               const raw = await soeResponse.json() as { error?: string };
               if (!soeResponse.ok) throw new Error(raw.error || `SOE-N HTTP ${soeResponse.status}`);
@@ -186,7 +189,9 @@ export function useSpeechTranscription(trainingLanguage: Language = "zh") {
         return observation;
       } catch (error) {
         const isTimeout = error instanceof DOMException && error.name === "AbortError";
-        const retryable = isTimeout || error instanceof TypeError || !(error instanceof Error) || Boolean((error as Error & { retryable?: boolean }).retryable);
+        // A lost network response may already have incurred a supplier charge.
+        // Only explicit server pre-execution/in-progress replies are retriable.
+        const retryable = error instanceof Error && Boolean((error as Error & { retryable?: boolean }).retryable);
         const detail = isTimeout ? "request timeout" : error instanceof Error ? `${error.name}: ${error.message}` : String(error);
         debugTranscription("request failed", {
           attempt: attempt + 1,

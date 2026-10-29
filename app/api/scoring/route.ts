@@ -7,6 +7,7 @@ import type { ImpromptuTask } from "@/lib/impromptu-task";
 import { scoreConversation, ScoringServiceError, type ScoringInput } from "@/lib/scoring/scoring-service";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readJsonRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
 
 type ScoringRequest = {
   mode?: PracticeMode;
@@ -136,7 +137,9 @@ export async function POST(request: Request) {
 
   const input = parseRequest(body);
   if (!input) return Response.json({ error: "评分所需的完整对话不存在或格式不正确。" }, { status: 400 });
+  if (!process.env.DEEPSEEK_API_KEY) return Response.json({ error: "评分暂时不可用，请稍后重试。" }, { status: 503 });
 
+  return executePaidResponse(request, { kind: "model", units: 1, input: body }, async () => {
   try {
     return Response.json({ result: await scoreConversation(input, request.signal) });
   } catch (error) {
@@ -145,4 +148,5 @@ export async function POST(request: Request) {
     }
     return Response.json({ error: "评分生成失败，请重新生成。" }, { status: 500 });
   }
+  });
 }

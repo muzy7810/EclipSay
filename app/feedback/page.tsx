@@ -10,6 +10,7 @@ import { createRetrySession, createSession, loadSession, requestGeneratedQuestio
 import { validateEvaluationResult, type EvaluationResult } from "@/lib/scoring/schema";
 import { calculateDeliveryMetrics } from "@/lib/delivery/metrics";
 import { verifiedDeliveryFeedback } from "@/lib/delivery/feedback";
+import { paidOperationKey } from "@/lib/paid-operation";
 
 type ScoreState = "loading" | "ready" | "error";
 
@@ -53,7 +54,7 @@ export default function FeedbackPage() {
   const t = getUi("zh");
   const dimensionNames = session ? getScoringNames(session.mode, "zh") : [];
 
-  const generateScore = useCallback(async (current: PracticeSession) => {
+  const generateScore = useCallback(async (current: PracticeSession, newAssessment = false) => {
     if (requestInFlight.current) return;
     const operation = operations.begin(90_000);
     if (!operation) return;
@@ -65,7 +66,7 @@ export default function FeedbackPage() {
       const response = await fetch("/api/scoring", {
         signal: operation.signal,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`scoring:${current.id}`, newAssessment) },
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
@@ -196,7 +197,7 @@ export default function FeedbackPage() {
         <div className="mx-auto grid size-12 place-items-center rounded-lg bg-[var(--ds-warning-subtle)]"><AlertCircle className="size-6 text-[var(--ds-warning)]" /></div>
         <h1 className="mt-6 text-xl font-semibold text-foreground">{t.feedback.errorTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">{errorMessage || t.feedback.errorTitle}</p>
-        <Button onClick={() => void generateScore(session)} size="lg" className="ds-primary-button mt-6 w-full sm:w-auto"><RotateCcw />{t.feedback.regenerate}</Button>
+        <Button onClick={() => void generateScore(session, true)} size="lg" className="ds-primary-button mt-6 w-full sm:w-auto"><RotateCcw />{t.feedback.regenerate}</Button>
         <p className="mt-4 text-xs text-[var(--ds-text-muted)]">{t.feedback.keepAnswer}</p>
       </div>
     </main>;

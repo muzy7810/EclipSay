@@ -2,6 +2,7 @@ import type { Language } from "@/lib/i18n";
 import { getFollowUpLanguageInstruction } from "@/lib/prompt-language";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readJsonRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
 
 type ConversationTurn = {
   question?: string;
@@ -141,11 +142,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "本轮对话内容不完整。" }, { status: 400 });
   }
 
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) {
-    return Response.json({ error: "追问暂时不可用，请稍后重试。" }, { status: 503 });
-  }
-
   const language: Language = (body.trainingLanguage ?? body.language) === "en" ? "en" : "zh";
   const difficulty = typeof body.difficulty === "string" && ["简单", "普通", "困难"].includes(body.difficulty) ? body.difficulty : "普通";
   const speechInteractionMode = body.mode === "speech" ? body.turns![0]?.interactionMode ?? "optional" : undefined;
@@ -153,6 +149,8 @@ export async function POST(request: Request) {
   if (body.mode === "speech" && (speechInteractionMode === "none" || speechMaxFollowUps === 0)) {
     return Response.json({ shouldAsk: false });
   }
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) return Response.json({ error: "追问暂时不可用，请稍后重试。" }, { status: 503 });
   const difficultyGuidance = body.mode === "defense"
     ? INTERVIEW_DIFFICULTY_GUIDANCE[difficulty] ?? INTERVIEW_DIFFICULTY_GUIDANCE.普通
     : DIFFICULTY_GUIDANCE[difficulty] ?? DIFFICULTY_GUIDANCE.普通;
@@ -167,8 +165,6 @@ export async function POST(request: Request) {
       ? "请完成内部检查：问题是否由演讲者实际说过的内容触发，是否是当前听众真正关心的，是否体现其目标、利益、责任、疑虑或知识需求，演讲内容变化时问题是否也会明显变化，以及是否像真人现场会问的话。如果没有足够自然的问题，应选择结束互动；如果有，只生成一个核心问题。"
       : "请基于完整对话生成下一条训练语言追问。只针对用户最后一次回答中的一个点，不得重复前面已经问过的问题，不得虚构用户没有说过的信息。若信息不足，使用开放式问题获取信息。只输出一个问题，不要评价、解释、列序号或添加引号。控制在 20—55 个字。";
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
   const prompt = [
     `训练模式：${body.mode}`,
     `难度：${difficulty}`,
@@ -185,9 +181,13 @@ export async function POST(request: Request) {
       : finalInstruction,
   ].filter(Boolean).join("\n");
 
+  return executePaidResponse(request, { kind: "model", units: 1, input: body }, async () => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
     const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
+      redirect: "error", cache: "no-store",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -199,7 +199,7 @@ export async function POST(request: Request) {
             role: "system",
             content: body.mode === "speech"
               ? `你正在扮演演讲现场中的真实听众。${MODE_GUIDANCE.speech}`
-              : `${language === "en" ? "You are a concise, attentive English speaking interviewer and practice coach." : "你是一位克制、敏锐的中文表达教练。"}${MODE_GUIDANCE[body.mode]}`,
+              : `${language === "en" ? "You are a concise, attentive English speaking interviewer and practice coach." : "你是一位克制、敏锐的中文表达教练。"}${MODE_GUIDANCE[body.mode!]}`,
           },
           { role: "user", content: prompt },
         ],
@@ -254,4 +254,5 @@ export async function POST(request: Request) {
   } finally {
     clearTimeout(timeout);
   }
+  });
 }

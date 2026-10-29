@@ -30,6 +30,7 @@ jobs:
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-auth-foundation.mjs
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-data-foundation.mjs
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-ownership-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-quota-foundation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,4 +40,5 @@ jobs:
             artifacts/g1/auth-offline.json
             artifacts/g1/data-offline.json
             artifacts/g1/ownership-offline.json
+            artifacts/g1-quota/offline.json
           if-no-files-found: warn
