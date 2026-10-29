@@ -30,7 +30,11 @@
     "env:quota:prepare": "node scripts/prepare-quota-environment.mjs",
     "check:quota": "node scripts/check-quota-foundation.mjs",
     "check:quota:live": "node scripts/check-quota-live.mjs",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "backup:create": "node scripts/backup-application.mjs create",
+    "backup:drill": "node scripts/backup-application.mjs drill",
+    "check:backup": "node scripts/check-backup-foundation.mjs",
+    "check:backup:live": "node scripts/check-backup-live.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
