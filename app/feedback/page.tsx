@@ -159,6 +159,7 @@ export default function FeedbackPage() {
   }, [generateScore]);
 
   async function restart() {
+    if(session?.personalized){window.location.assign('/interview');return;}
     if (!session || restartPendingRef.current) return;
     const operation = operations.begin(45_000);
     if (!operation) return;
@@ -245,6 +246,7 @@ export default function FeedbackPage() {
         </header>
 
         <div className="mt-5 flex flex-col gap-5 sm:mt-6 sm:gap-6">
+          {result.backgroundConsistency?<section className="ds-card order-1 p-5"><h2 className="text-lg font-semibold">回答与确认背景的对照观察</h2><p className="mt-2 text-xs leading-6 text-muted-foreground">{result.backgroundConsistency.boundary}</p><ol className="mt-4 space-y-4">{result.backgroundConsistency.observations.map(item=><li key={item.turnIndex} className="border-t pt-3"><h3 className="text-sm font-medium">第 {item.turnIndex+1} 轮 · {item.status==='needs_clarification'?'待澄清':'证据有限'}</h3><p className="mt-2 text-sm leading-7">{item.observation}</p><details className="mt-2 text-xs leading-6"><summary>来源与回答片段</summary><p className="mt-2 whitespace-pre-wrap">来源 {item.sourceRefs.map(ref=>ref.startsWith('answer:')?`已确认回答${Number(ref.slice(7))+1}`:ref.slice(0,8)).join('、')}：{item.backgroundQuote||'无可对照片段'}</p><p className="mt-2 whitespace-pre-wrap">回答：{item.answerQuote}</p></details></li>)}</ol></section>:null}
           <section className="ds-card order-1 overflow-hidden">
             <div className="grid md:grid-cols-[180px_minmax(0,1fr)]">
               <div className="border-b border-border bg-[var(--ds-surface-subtle)] p-5 sm:p-7 md:border-b-0 md:border-r">

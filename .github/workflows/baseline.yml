@@ -33,6 +33,10 @@ jobs:
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-quota-foundation.mjs
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-backup-foundation.mjs
       - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-training-persistence.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-corpus.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-files.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-quality.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -45,4 +49,8 @@ jobs:
             artifacts/g1-quota/offline.json
             artifacts/g1-backup/foundation.json
             artifacts/g2-training/foundation.json
+            artifacts/g3-background/corpus.json
+            artifacts/g3-background/foundation.json
+            artifacts/g3-background/files.json
+            artifacts/g3-background/quality-offline.json
           if-no-files-found: warn

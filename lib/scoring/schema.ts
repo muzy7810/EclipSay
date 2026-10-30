@@ -117,6 +117,7 @@ export const evaluationResultSchema = z.object({
   schemaVersion: z.literal(2),
   contentPerformance: scoringResultSchema,
   deliveryPerformance: deliveryPerformanceSchema,
+  backgroundConsistency:z.object({version:z.literal(1),boundary:z.string().max(500),observations:z.array(z.object({turnIndex:z.number().int().min(0).max(5),sourceRefs:z.array(z.string().max(100)).max(20),backgroundQuote:z.string().max(600),answerQuote:z.string().max(600),status:z.enum(['needs_clarification','insufficient_evidence']),observation:z.string().max(600)}).strict()).max(6)}).strict().optional(),
 }).strict();
 
 export type DeliveryAnalysis = z.infer<typeof deliveryAnalysisSchema>;

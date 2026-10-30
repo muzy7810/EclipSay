@@ -31,9 +31,6 @@ type DeepSeekResponse = {
   choices?: Array<{ message?: { content?: string } }>;
 };
 
-type DeepSeekErrorResponse = {
-  error?: { code?: string | null; message?: string; type?: string };
-};
 
 export class ScoringServiceError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -143,13 +140,8 @@ export async function scoreConversation(input: ScoringInput, signal?: AbortSigna
     });
 
     if (!response.ok) {
-      const providerError = await response.json().catch(() => ({})) as DeepSeekErrorResponse;
-      console.error("deepseek_scoring_failed", {
-        status: response.status,
-        code: providerError.error?.code ?? "unknown",
-        type: providerError.error?.type ?? "unknown",
-        message: providerError.error?.message?.slice(0, 240) ?? "No provider message",
-      });
+      // Provider diagnostics may echo untrusted candidate material; never log bodies.
+      console.error('deepseek_scoring_failed', {status:response.status});
       throw new ScoringServiceError(502, providerErrorMessage(response.status));
     }
 
