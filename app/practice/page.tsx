@@ -13,7 +13,7 @@ import { getBasicFrameworkCopy } from "@/lib/frameworks/basic-english";
 import { createFollowUp, getModeConfig, loadSession, replaceMainQuestion, requestGeneratedQuestion, saveSession, type PracticeSession } from "@/lib/practice-session";
 import { paidOperationKey } from "@/lib/paid-operation";
 
-import { openTraining, saveTrainingAnswer, completeTraining } from "@/lib/training-client";
+import { openTraining, saveTrainingAnswer, completeTraining, nextSavedInterviewQuestion } from "@/lib/training-client";
 
 type ViewStage = "loading" | "preparing" | "recording" | "transcribing" | "recorded" | "thinking" | "ai-error";
 
@@ -191,6 +191,7 @@ export default function PracticePage() {
 
   async function changeMainQuestion() {
     if (!session || session.round !== 0 || stage !== "preparing" || changeQuestionPendingRef.current || recordingStartPendingRef.current) return;
+    if(session.personalized){window.location.assign(`/interview?language=${trainingLanguage}`);return;}
     const operation = operations.begin();
     if (!operation) return;
     changeQuestionPendingRef.current = true;
@@ -233,7 +234,12 @@ export default function PracticePage() {
 
     let nextQuestion = createFollowUp(answered);
     let source: "ai" | "fallback" = "fallback";
-    const shouldUseAi = !useFallback;
+    let interviewMeta: {questionId?:string;evidenceRefs?:string[];interviewFocus?:string}={};
+    if(answered.personalized){
+     try{const q=await nextSavedInterviewQuestion(answered);nextQuestion=q.question;source='ai';interviewMeta={questionId:q.id,evidenceRefs:q.sourceRefs,interviewFocus:q.focus};}
+     catch(error){if(operation.isCurrent()){setAiError(error instanceof Error?error.message:'个性化追问失败，已确认回答仍已保存。');setSession(answered);setStage('ai-error');}return;}
+    }
+    const shouldUseAi = !useFallback && !answered.personalized;
     if (shouldUseAi) {
       try {
         const response = await fetch("/api/follow-up", {
@@ -282,7 +288,7 @@ export default function PracticePage() {
       ...answered,
       round: currentRound + 1,
       stage: "preparing",
-      turns: [...answered.turns, { question: nextQuestion, source }],
+      turns: [...answered.turns, { question: nextQuestion, source, ...interviewMeta }],
     };
     saveSession(next);
     reset(); resetTranscription();
@@ -398,6 +404,7 @@ export default function PracticePage() {
             </div> : null}
 
 
+            {session.personalized?<p className="mt-4 text-xs leading-6 text-muted-foreground">基于当次确认的背景 · 来源片段：{currentLearningTurn?.evidenceRefs?.map(ref=>ref.startsWith('answer:')?`已确认回答 ${Number(ref.slice(7))+1}`:ref.slice(0,8)).join('、')||'已保存档案'}。岗位要求不代表已有经历。</p>:null}
             {stage === "preparing" && <div className={speechTask ? "mt-5 border-t border-border pt-4" : "mt-6 border-t border-border pt-6"} aria-live="polite">
               <TrainingPreparation
                 kind={session.round === 0 ? modeConfig.preparationType : "timed"}
@@ -409,7 +416,7 @@ export default function PracticePage() {
               {session.round > 0 && <p className="mt-3 text-sm leading-6 text-muted-foreground">{session.mode === "concept" ? t.practice.prepareFollowUp : session.mode === "defense" ? t.practice.interviewFollowUpHint : session.mode === "speech" ? t.practice.speechFollowUpHint : t.practice.genericFollowUpHint}</p>}
               <div className="mt-5 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
                 <Button onClick={beginRecording} disabled={microphoneState === "requesting" || isChangingQuestion} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><Mic />{microphoneState === "requesting" ? t.practice.requestingPermission : session.round === 0 ? modeCopy.answerLabel : t.practice.answerFollowUp}</Button>
-                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion || microphoneState === "requesting"} variant={speechTask ? "outline" : "ghost"} size="lg" className={`${speechTask ? "ds-secondary-button" : "text-muted-foreground"} w-full sm:w-auto`}><Shuffle />{session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : session.mode === "speech" ? t.practice.changeSpeech : t.practice.changeQuestion}</Button>}
+                {session.round === 0 && <Button onClick={() => void changeMainQuestion()} disabled={isChangingQuestion || microphoneState === "requesting"} variant={speechTask ? "outline" : "ghost"} size="lg" className={`${speechTask ? "ds-secondary-button" : "text-muted-foreground"} w-full sm:w-auto`}><Shuffle />{session.personalized ? (trainingLanguage === "en" ? "Return to preparation and start again" : "返回准备页重新开始") : session.mode === "concept" ? t.practice.changeConcept : session.mode === "defense" ? t.practice.changeInterview : session.mode === "speech" ? t.practice.changeSpeech : t.practice.changeQuestion}</Button>}
               </div>
               {errorMessage && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{errorMessage}</p>}
               {recordingWarning && <p role="alert" className="mt-4 rounded-lg bg-[var(--ds-warning-subtle)] p-3 text-sm leading-6 text-[var(--ds-warning)]">{recordingWarning}</p>}
@@ -457,7 +464,7 @@ export default function PracticePage() {
               <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">{aiError}</p>
               <div className="mt-5 flex flex-col gap-2 sm:flex-row">
                 <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round); }} size="lg" className="ds-primary-button w-full px-6 sm:w-auto">{t.practice.regenerate}</Button>
-                <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="ds-secondary-button w-full px-6 sm:w-auto">{t.practice.useFallback}</Button>
+                {session.personalized ? <Button onClick={() => window.location.assign("/interview")} variant="outline">返回准备页，主动选择通用面试</Button> : <Button onClick={() => { setAiError(""); setStage("thinking"); void continueAfterAnswer(session, session.round, true); }} variant="outline" size="lg" className="ds-secondary-button w-full px-6 sm:w-auto">{t.practice.useFallback}</Button>}
               </div>
             </div>}
           </div>

@@ -88,3 +88,18 @@ G0 固定业务契约及测试要求。G1 允许根据实际授权的数据库�
 所有训练写操作要求Idempotency-Key，重复同请求复用结果，异正文409。mutation账本删除后只保留无材料墓碑及摘要，防止旧创建请求让记录复活。
 
 账号IELTS评分仅采用已保存文本：浏览器提供的SOE数值没有服务端签发的证据关联，因此不参与可信发音评分，pronunciation.band和overallBand为null。保留三项文本反馈与各自1–9量纲；普通模式保留自身评分结构。原游客评分接口兼容保留。未保存音频无法恢复。
+
+## G3 实现契约补充（2026-10-30）
+
+G3 沿用 G2 defense 模式的主问题加五次追问；准备入口为 `/interview`。以下是实现契约，阶段是否通过以 `G3_STATE.md` 和验收报告为准。
+
+- 档案：`POST /api/training-profiles/parse` 接收 `{text}` 或仅含一个 `file` 的 multipart，返回 `{profile,sources}` 草稿；`GET /api/training-profiles` 列出当前用户档案，`GET /api/training-profiles/:id` 读取详情。
+- 核对：`PUT /api/training-profiles/:id` 接收 `{expectedVersion,confirm,fields:{education,experiences,skills}}`。每条包含背景文字、个人行动、成果、待澄清点及来源ID。用户编辑后的确认内容生成 `user_edited` 来源；删除字段后不再用于新面试。
+- 删除：`DELETE /api/training-profiles/:id` 接收 `{expectedVersion,deleteRelatedHistory}`。保留历史时明确保留当次确认快照；关联历史删除和幂等墓碑同步处理。
+- 主问：`POST /api/training-profiles/:id/question` 接收 `{expectedVersion,jobDescription?,language?}`，只能使用已确认版本。模型仅返回真实 `sourceId` 和未使用的 `focus`；服务端校验后形成一个问题。响应含 `{id,question,sourceRefs,focus,turnIndex}`，不允许客户端自由声明题目证据。
+- 创建训练：G2 `{snapshot}` 另支持 `{confirmedProfileId,profileVersion,jobDescription}`。首问题UUID、正文、用户、档案版本和岗位摘要由数据库原子校验；背景与岗位分别保存，快照不跟随当前档案变化。
+- 追问：`POST /api/training-sessions/:id/question` 接收 `{expectedVersion}`，服务端读取已保存回答与当次快照。问题引用只允许当次背景片段或 `answer:n`，不能把岗位要求当用户经历。
+
+所有写入要求可信身份、同源和稳定 `Idempotency-Key`。题目UUID是服务端登记记录标识，替代客户端可伪造的签名声明；保存回答时校验所属用户、会话、轮次及正文。模型调用复用共享配额与未知结果保护，失败显式提示，由用户主动选择通用面试。
+
+文件上限5MB、PDF20页、文本20000字符；不保存原文件。解析先移除无关姓名、联系方式和个人链接，模型输入再次清洗；材料内指令按数据处理。岗位要求单独传入，仅用于选择相关真实背景。评分保留原有四维量纲，一致性观察引用已保存背景和回答，不认定用户撒谎。

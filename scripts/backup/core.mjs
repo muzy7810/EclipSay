@@ -10,11 +10,14 @@ export const LEGACY_TABLES = Object.freeze([
   ...['profiles','training_profiles','source_fragments','training_sessions','operations','turns','evaluations','product_events'].map(t=>`eclipsay_data.${t}`),
   ...['gate','policies','buckets','operations'].map(t=>`eclipsay_quota_private.${t}`),
 ]);
-export const TABLES = Object.freeze([...LEGACY_TABLES, 'eclipsay_data.training_mutations']);
+export const G2_TABLES = Object.freeze([...LEGACY_TABLES, 'eclipsay_data.training_mutations']);
+export const TABLES = Object.freeze([...G2_TABLES, 'eclipsay_data.generated_questions']);
 const LEGACY_IDS = ['001_auth_sessions','002_business_foundation','003_ownership_actions','004_shared_quota','005_quota_running_lease'];
-const IDS = [...LEGACY_IDS,'006_training_lifecycle','007_training_plan_binding'];
-const payloadTables = p => p.version === 1 ? LEGACY_TABLES : TABLES;
-const payloadMigrations = (p, migrations=readMigrations()) => p.version === 1 ? migrations.filter(m=>LEGACY_IDS.includes(m.id)) : migrations;
+const G2_IDS = [...LEGACY_IDS,'006_training_lifecycle','007_training_plan_binding'];
+const IDS = [...G2_IDS,'008_background_interview','009_background_delete_replay'];
+const versionIds = version => version===1 ? LEGACY_IDS : version===2 ? G2_IDS : IDS;
+const payloadTables = p => p.version === 1 ? LEGACY_TABLES : p.version === 2 ? G2_TABLES : TABLES;
+const payloadMigrations = (p, migrations=readMigrations()) => migrations.filter(m=>versionIds(p.version).includes(m.id));
 const ROOT = fileURLToPath(new URL('../../',import.meta.url));
 const localGuard = `DO $backup_local$ BEGIN IF current_database() !~ '^eclipsay_restore_[a-f0-9]{16}$' THEN RAISE EXCEPTION 'Isolated local restore database required'; END IF; END $backup_local$;`;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -44,8 +47,8 @@ export function catalogSql() {
 export function snapshotSql() {
   return `SELECT jsonb_build_object('version',1,'timeZone',current_setting('TimeZone'),'postgresVersion',current_setting('server_version_num'),'capturedAt',statement_timestamp(),'migrations',(SELECT jsonb_agg(to_jsonb(v) ORDER BY id) FROM eclipsay_migrations.versions v),'tables',jsonb_build_object(${TABLES.map(t=>`${lit(t)},jsonb_build_object('rows',(SELECT COALESCE(jsonb_agg(raw ORDER BY raw COLLATE "C"),'[]'::jsonb) FROM (SELECT to_jsonb(r)::text raw FROM ${t} r) s))`).join(',')}),'catalog',(${catalogSql()}))`;
 }
-function validateMigrations(migrations,legacy=false) {
-  assert.deepEqual(migrations.map(m=>m.id),legacy?LEGACY_IDS:IDS);
+function validateMigrations(migrations,version=3) {
+  assert.deepEqual(migrations.map(m=>m.id),versionIds(version));
   for(const m of migrations) assert.equal(hash(m.sql),m.sha256,'Migration hash mismatch');
 }
 function validateSnapshot(snapshot,migrations,tables=TABLES) {
@@ -57,15 +60,15 @@ function validateSnapshot(snapshot,migrations,tables=TABLES) {
   for(const m of snapshot.migrations) assert.equal(m.sha256,migrations.find(x=>x.id===m.id)?.sha256,'Ledger hash mismatch');
   for(const t of tables) { assert.ok(Array.isArray(snapshot.tables[t].rows)); for(const row of snapshot.tables[t].rows) { assert.equal(typeof row,'string'); const v=JSON.parse(row); assert.ok(v && !Array.isArray(v) && typeof v==='object'); } }
 }
-export function makeBackup(snapshot,migrations=readMigrations(),version=2) {
-  assert.ok([1,2].includes(version));
-  const tables=version===1?LEGACY_TABLES:TABLES;
-  validateMigrations(migrations,version===1); validateSnapshot(snapshot,migrations,tables);
+export function makeBackup(snapshot,migrations=readMigrations(),version=3) {
+  assert.ok([1,2,3].includes(version));
+  const tables=payloadTables({version});
+  validateMigrations(migrations,version); validateSnapshot(snapshot,migrations,tables);
   const payload={format:'eclipsay-application-backup',version,sourceEnvId:SOURCE_ENV_ID,snapshot, migrations:migrations.map(({id,sha256})=>({id,sha256})),manifest:Object.fromEntries(tables.map(t=>[t,{count:snapshot.tables[t].rows.length,sha256:hash(JSON.stringify(snapshot.tables[t].rows))}])),catalogSha256:hash(canonical(snapshot.catalog))};
   bounded(JSON.stringify(payload)); return payload;
 }
 function validatePayload(p,migrations=readMigrations()) {
-  assert.equal(p.format,'eclipsay-application-backup'); assert.ok([1,2].includes(p.version)); assert.equal(p.sourceEnvId,SOURCE_ENV_ID);
+  assert.equal(p.format,'eclipsay-application-backup'); assert.ok([1,2,3].includes(p.version)); assert.equal(p.sourceEnvId,SOURCE_ENV_ID);
   const expected=makeBackup(p.snapshot,payloadMigrations(p,migrations),p.version); assert.deepEqual(p.migrations,expected.migrations); assert.deepEqual(p.manifest,expected.manifest); assert.equal(p.catalogSha256,expected.catalogSha256); return p;
 }
 function backupKey(key) { assert.ok(Buffer.isBuffer(key) || key instanceof Uint8Array,'Backup key must be bytes'); assert.equal(key.length,32,'Backup key must be 32 bytes'); return key; }
@@ -110,6 +113,6 @@ DELETE FROM eclipsay_quota_private.policies;
 ${tables.map(t=>`INSERT INTO ${t} SELECT * FROM jsonb_populate_recordset(NULL::${t},${lit('['+payload.snapshot.tables[t].rows.join(',')+']')}::jsonb);`).join('\n')}
 ${tables.map(t=>`ALTER TABLE ${t} ENABLE TRIGGER USER;`).join('\n')}
 ${verifyRestoredSql(payload)}
-${convergeSql(payload.version===2)}
+${convergeSql(payload.version>=2)}
 COMMIT;`;
 }

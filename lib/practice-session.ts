@@ -57,6 +57,8 @@ export interface ModeConfig extends ModeProductConfig {
 }
 
 export interface Turn {
+  evidenceRefs?: string[];
+  interviewFocus?: string;
   question: string;
   answer?: string;
   source?: "bank" | "ai" | "fallback";
@@ -75,6 +77,7 @@ export interface Turn {
 }
 
 export interface PracticeSession {
+  personalized?: boolean;
   id: string;
   mode: PracticeMode;
   modeName: string;

@@ -85,6 +85,9 @@ INSERT INTO eclipsay_data.operations(id,owner_id,session_id,kind,idempotency_key
 INSERT INTO eclipsay_data.turns(id,owner_id,session_id,turn_index,question,confirmed_answer,question_source) VALUES(${q(id.turn)},${owner},${q(id.session)},0,'Synthetic question','Synthetic answer','synthetic');
 INSERT INTO eclipsay_data.evaluations(id,owner_id,session_id,operation_id,rubric_version,prompt_version,model_version) VALUES(${q(id.evaluation)},${owner},${q(id.session)},${q(id.operation)},'fixture','fixture','fixture');
 INSERT INTO eclipsay_data.training_mutations(owner_id,idempotency_key,request_digest,session_id,response) VALUES(${owner},'restore-mutation-${index}',${q(requestDigest)},${q(id.session)},'{"deleted":true}');
+UPDATE eclipsay_data.training_mutations SET profile_id=${q(id.profile)} WHERE owner_id=${owner};
+INSERT INTO eclipsay_data.generated_questions(owner_id,session_id,turn_index,question,source_refs,focus,job_digest,request_digest) VALUES(${owner},${q(id.session)},0,'Synthetic confirmed background question','["synthetic-source"]','clarification',${q(requestDigest)},${q(requestDigest)});
+UPDATE eclipsay_data.training_sessions SET background_snapshot=jsonb_build_object('profileId',${q(id.profile)},'profileVersion',1,'sources',jsonb_build_array(jsonb_build_object('id','synthetic-source','text','Synthetic confirmed background'))),job_description='Synthetic distinct job requirements' WHERE id=${q(id.session)};
 UPDATE eclipsay_data.training_sessions SET client_state='{"restore":true}' WHERE id=${q(id.session)};
 UPDATE eclipsay_data.evaluations SET execution_token=${q(randomUUID())},input_version=1 WHERE id=${q(id.evaluation)};
 INSERT INTO eclipsay_data.product_events(owner_id,session_id,kind,is_test) VALUES(${owner},${q(id.session)},'session_started',true);`;
@@ -103,6 +106,9 @@ INSERT INTO eclipsay_data.product_events(owner_id,session_id,kind,is_test) VALUE
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.operations WHERE state='unknown'"), 2);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.evaluations WHERE status='failed' AND error_code='EVALUATION_UNKNOWN' AND execution_token IS NOT NULL AND input_version=1"), 2);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_mutations WHERE response->>'deleted'='true'"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_mutations WHERE profile_id IS NOT NULL"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.generated_questions WHERE focus='clarification' AND request_digest IS NOT NULL"), 2);
+  assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_sessions WHERE background_snapshot->>'profileId' IS NOT NULL AND job_description='Synthetic distinct job requirements'"), 2);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_data.training_sessions WHERE client_state->>'restore'='true'"), 2);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_quota_private.operations WHERE state='unknown'"), 3);
   assert.equal(localJson(target, "SELECT count(*) FROM eclipsay_quota_private.operations WHERE state='succeeded' AND sealed_result='syntheticciphertext'"), 1);

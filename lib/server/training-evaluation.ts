@@ -1,3 +1,6 @@
+import type { BackgroundSnapshot } from '@/lib/background-contract';
+import { observeBackgroundConsistency } from '@/lib/server/background-consistency';
+import { cleanBackgroundText } from '@/lib/server/background';
 import { AuthError } from "@/lib/server/auth/cloudbase";
 import { authFailure, authResponse, readAuthJson } from "@/lib/server/auth/http";
 import { currentStoredIdentity } from "@/lib/server/auth/session-store";
@@ -37,6 +40,8 @@ export async function evaluateSavedTraining(request: Request, id: string): Promi
     let errorCode: string | undefined;
     try {
       const isIelts = snapshot.mode === "ielts";
+      const background=started.detail.session.background_snapshot as BackgroundSnapshot|undefined;
+      if(background){snapshot.turns=snapshot.turns.map(turn=>({...turn,question:cleanBackgroundText(turn.question),answer:cleanBackgroundText(turn.answer||''),...(turn.deliveryObservation?{deliveryObservation:{...turn.deliveryObservation,rawTranscript:cleanBackgroundText(turn.deliveryObservation.rawTranscript),...(turn.deliveryObservation.timing?{timing:{...turn.deliveryObservation.timing,...(turn.deliveryObservation.timing.segments?{segments:turn.deliveryObservation.timing.segments.map(segment=>({...segment,text:cleanBackgroundText(segment.text)}))}:{})}}:{})}}:{})}));}
       const first = snapshot.turns[0];
       const ordinary = isIelts ? null : parseSavedScoringInput({
         ...snapshot, ...first, turns: snapshot.turns,
@@ -65,7 +70,8 @@ export async function evaluateSavedTraining(request: Request, id: string): Promi
             }
             // Match the legacy HTTP boundary: optional undefined fields are omitted
             // before the strict encrypted quota cache accepts the JSON result.
-            return await Response.json(await scoreConversation(ordinary!, signal)).json() as Record<string, unknown>;
+            const scored=await scoreConversation(ordinary!,signal);
+            return await Response.json({...scored,...(background?{backgroundConsistency:observeBackgroundConsistency(background,started.detail.turns)}:{})}).json() as Record<string,unknown>;
           },
         });
       }

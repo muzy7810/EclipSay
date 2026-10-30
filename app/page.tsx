@@ -54,6 +54,7 @@ export default function Home() {
       window.location.assign("/ielts/setup");
       return;
     }
+    if (modeId === 'defense') {window.location.assign(`/interview?language=${trainingLanguages[modeId]||'zh'}`);return;}
     if (!isPracticeMode(modeId)) return;
 
     const operation = operations.begin(45_000);

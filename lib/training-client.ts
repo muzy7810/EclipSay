@@ -3,7 +3,7 @@ import type { IeltsPracticeSession } from "@/lib/ielts/session";
 
 export type TrainingSnapshot = PracticeSession | IeltsPracticeSession;
 export type TrainingDetail = {
-  session: { id: string; version: number; mode: string; status: string; created_at: string; completed_at?: string; training_language?: string };
+  session: { id: string; version: number; mode: string; status: string; created_at: string; background_snapshot?: import('@/lib/background-contract').BackgroundSnapshot; job_description?: string; completed_at?: string; training_language?: string };
   snapshot: TrainingSnapshot;
   turns: Array<Record<string, unknown>>;
   evaluations: Array<{ status: string; result: unknown; error_code?: string | null }>;
@@ -145,4 +145,10 @@ export async function activateTraining(detail: TrainingDetail): Promise<void> {
   if (!owner) throw new Error("请先登录。");
   remember(detail, owner);
   sessionStorage.setItem("speakup-session", JSON.stringify(detail.snapshot));
+}
+
+export async function nextSavedInterviewQuestion(snapshot: import('@/lib/practice-session').PracticeSession): Promise<import('@/lib/background-contract').InterviewQuestion> {
+ const saved=binding(snapshot);
+ if(!saved||await trainingOwner()!==saved.owner)throw new Error('请登录原账号后继续基于背景的面试。');
+ return trainingRequest(`/${saved.id}/question`,'POST',{expectedVersion:saved.version},`background-followup:${saved.id}:${snapshot.turns.length}`);
 }
