@@ -48,3 +48,5 @@ next-env.d.ts
 # Local recordings, raw transcripts, audit fixtures and downloaded audit tools.
 /artifacts/
 *.tsbuildinfo
+
+/.next-g3-browser/

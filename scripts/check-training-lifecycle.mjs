@@ -31,20 +31,60 @@ function hookHarness(file, exportName, extra = {}) {
   };
   const copy = new Proxy({}, { get: (_, key) => key === "retryingStatus" ? () => "retrying" : String(key) });
   const exports = {};
-  const modules = { ...extra.modules, ...extra.moduleFactory?.(react) };
+  // This legacy suite exercises guest recording/local state. Account persistence
+  // is tested separately by check-training-persistence and its real-DB suite.
+  const modules = { "@/lib/training-client": { openTraining: async snapshot => snapshot, saveTrainingAnswer: async () => {}, completeTraining: async () => {} }, ...extra.modules, ...extra.moduleFactory?.(react) };
   const jsx = (type, props) => ({ type, props });
   const context = {
     exports, require: (id) => id === "react" ? react : id === "react/jsx-runtime" ? { jsx, jsxs: jsx, Fragment: "fragment" } : modules[id] ?? (id.includes("i18n") ? { getUi: () => ({ practice: copy }) } : undefined),
     Blob, AbortController, AbortSignal, performance, DOMException, URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    FormData, console: { info() {}, warn() {}, error() {} }, process: { env: { NODE_ENV: "production" } },
-    window: { setTimeout, clearTimeout, setInterval, clearInterval, sessionStorage: { setItem() {} } },
+    FormData, crypto, console: { info() {}, warn() {}, error() {} }, process: { env: { NODE_ENV: "production" } },
+    window: { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, removeEventListener() {}, sessionStorage: { setItem() {} } },
+    document: { addEventListener() {}, removeEventListener() {} },
     ...extra.globals,
   };
+  context.window.addEventListener ??= () => {};
+  context.window.removeEventListener ??= () => {};
   const js = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  // Execute the real operation-key helper in the same simulated browser globals.
+  const paidExports = {};
+  const paidJs = ts.transpileModule(readFileSync("lib/paid-operation.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(paidJs, { ...context, exports: paidExports }, { filename: "lib/paid-operation.ts" });
+  modules["@/lib/paid-operation"] = paidExports;
+  // Load the actual new helpers; DOM events are browser boundaries, not replaced application behavior.
+  for (const [id, source] of [["@/hooks/use-training-leave", "hooks/use-training-leave.ts"], ["@/lib/answer-draft", "lib/answer-draft.ts"]]) {
+    const helper = {};
+    const compiled = ts.transpileModule(readFileSync(source,"utf8"), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    vm.runInNewContext(compiled,{...context,exports:helper},{filename:source}); modules[id]=helper;
+  }
   vm.runInNewContext(js, context, { filename: file });
   return {
     render() { cursor = 0; const value = exports[exportName]("en"); pendingEffects.forEach((fn) => fn()); pendingEffects = []; return value; },
     unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
+  };
+}
+
+// Advance only preparation ticks; startup, recording and network callbacks remain independent.
+function preparationClock() {
+  const callbacks = new Map();
+  return {
+    setTimeout(fn, ms) {
+      if (ms !== 1000) return setTimeout(fn, ms);
+      const id = Symbol();
+      callbacks.set(id, fn);
+      return id;
+    },
+    clearTimeout(id) {
+      if (typeof id === "symbol") callbacks.delete(id);
+      else clearTimeout(id);
+    },
+    pending: () => callbacks.size,
+    tick() {
+      assert.equal(callbacks.size, 1, "Expected one preparation tick");
+      const [id, fn] = callbacks.entries().next().value;
+      callbacks.delete(id);
+      fn();
+    },
   };
 }
 
@@ -88,6 +128,11 @@ audio = recorder.render();
 const stopping = audio.stop(); assert.equal(audio.stop(), stopping);
 const recorded = await stopping; assert.ok(recorded.blob.size > 0);
 check("duplicate stop returns one promise and one audio blob");
+const previousBlob = recorder.render().audioBlob;
+permission = deferred(); const deniedRerecord = recorder.render().start(); permission.resolve(Promise.reject(new DOMException("Denied", "NotAllowedError")));
+assert.equal(await deniedRerecord,false);assert.equal(recorder.render().audioBlob,previousBlob);
+check("failed re-record permission preserves the previous audio blob");
+
 permission = deferred(); audio = recorder.render();
 const readyAgain = audio.start(); permission.resolve(stream); await readyAgain;
 audio = recorder.render();
@@ -151,7 +196,7 @@ const retryHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTra
   modules: { "@/lib/audio-to-wav": { supportsAudioConversion: () => true } },
   globals: {
     window: { setTimeout: (fn, ms) => ms === 700 ? (retryResume = fn, -1) : setTimeout(fn, ms), clearTimeout },
-    fetch: async () => { attempts++; throw new TypeError("Network unavailable"); },
+    fetch: async () => { attempts++; return { ok: false, status: 409, json: async () => ({ error: "Reservation in progress", retryable: true }) }; },
   },
 });
 const retryState = retryHook.render();
@@ -160,6 +205,15 @@ await new Promise((done) => setTimeout(done, 0));
 assert.ok(retryResume); retryState.reset(); retryResume(); await retryTask;
 assert.equal(attempts, 1); retryHook.unmount();
 check("cancel during retry backoff prevents the next network request");
+
+let networkAttempts = 0;
+const networkHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTranscription", {
+  modules: { "@/lib/audio-to-wav": { supportsAudioConversion: () => true } },
+  globals: { fetch: async () => { networkAttempts++;throw new TypeError("Network unavailable"); } },
+});
+assert.equal(await networkHook.render().transcribe(new Blob(["wav"]), 1000, { preparedWav: true }), false);
+assert.equal(networkAttempts, 1);networkHook.unmount();
+check("unknown network result does not automatically dispatch another paid request");
 
 let terminalAttempts = 0;
 const terminalHook = hookHarness("hooks/use-speech-transcription.ts", "useSpeechTranscription", {
@@ -198,7 +252,7 @@ for (const malformed of [false, true]) {
   check(`${malformed ? "malformed JSON" : "service failure"}: loading clears and manual retry recovers with current transcript`);
 }
 
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true, hmr: false } });
 try {
   const { PracticeOperationScope } = await server.ssrLoadModule("/lib/practice-operation.ts");
   const scope = new PracticeOperationScope();
@@ -259,6 +313,8 @@ try {
   let pronunciationGate = null;
   const navigation = [];
   let currentSession = createIeltsSession("full_mock");
+  const ieltsClock = preparationClock();
+  let ieltsMicStarts = 0;
   const page = hookHarness("app/ielts/practice/page.tsx", "default", {
     modules: {
       "next/link": { default: "a" },
@@ -276,7 +332,7 @@ try {
       "@/hooks/use-audio-recorder": { useAudioRecorder: () => {
         const [state, setState] = react.useState("idle");
         return { audioUrl: "blob:test", errorMessage: "", recorderState: state,
-          start: async () => { setState("recording"); return true; },
+          start: async () => { ieltsMicStarts++; setState("recording"); return true; },
           stop: async () => { setState("recorded"); return { blob: new Blob(["audio"]), durationMs: 25_000 }; },
           reset: () => setState("idle"),
         };
@@ -285,7 +341,7 @@ try {
         reset() {}, transcribe: async () => ({ rawTranscript: `English answer ${asrCalls++}`, timing: { source: "none" } }),
       }) },
     }),
-    globals: { fetch: async () => { calls++; if (pronunciationGate) await pronunciationGate.promise; return { ok: true, json: async () => ({ durationSeconds: 25, result: { PronAccuracy: 80, PronFluency: 75, SuggestedScore: 78, Words: [] } }) }; } },
+    globals: { window: { ...globalThis.window, setInterval, clearInterval, ...ieltsClock }, fetch: async () => { calls++; if (pronunciationGate) await pronunciationGate.promise; return { ok: true, json: async () => ({ durationSeconds: 25, result: { PronAccuracy: 80, PronFluency: 75, SuggestedScore: 78, Words: [] } }) }; } },
   });
   const router = { push: (url) => navigation.push(url), replace: (url) => navigation.push(url) };
   const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === "object" ? [node, ...flatten(node.props?.children)] : [];
@@ -298,8 +354,16 @@ try {
   for (let i = 0; i < 10; i++) {
     if (i === 0) pronunciationGate = deferred();
     let tree = page.render();
-    button(tree, "提前开始录音")();
+    assert.ok(!textOf(tree).includes("正在载入"), `IELTS page unexpectedly loading at question ${i}: ${textOf(tree)}`);
+    if (i === 0 || currentSession.turns[i].part !== currentSession.turns[i - 1].part) {
+      for (let left = getIeltsTiming(currentSession.turns[i].part).preparationSeconds; left > 0; left--) {
+        assert.equal(ieltsMicStarts, i, "IELTS recording started before preparation expired");
+        ieltsClock.tick(); tree = page.render();
+      }
+    } else button(tree, "提前开始录音")();
     await new Promise((done) => setTimeout(done, 0)); tree = page.render();
+    assert.equal(ieltsMicStarts, i + 1);
+    assert.equal(ieltsClock.pending(), 0);
     button(tree, "结束录音")(); button(tree, "结束录音")();
     // Drain the awaited stop/conversion/transcription/provider callbacks.
     await new Promise((done) => setTimeout(done, 0)); tree = page.render();
@@ -314,6 +378,7 @@ try {
     }
     const confirm = button(tree, i === 9 ? "完成并查看评分" : "确认并继续");
     confirm(); confirm();
+    await new Promise((done) => setTimeout(done, 0));
     assert.equal(currentSession.currentQuestionIndex, i + 1, "Duplicate confirmation skipped a question");
     assert.equal(currentSession.turns[i].deliveryObservation.rawTranscript, `English answer ${i}`);
     assert.equal(currentSession.turns[i].soe.segments[0].pronAccuracy, 80);
@@ -322,10 +387,12 @@ try {
   assert.equal(currentSession.phase, "complete"); assert.deepEqual(navigation, ["/ielts/result"]);
   page.unmount(); pageScope.close();
   check("actual IELTS page handlers: 10 recordings, 10 ASR/SOE pairs, duplicate stop/confirm, part transitions and final navigation (simulated providers)");
+  check("IELTS Parts 1, 2 and 3 start recording once at preparation expiry");
   check("IELTS transcript is editable before evaluation completes; early confirmation cannot discard pronunciation");
 
   const practiceModule = await server.ssrLoadModule("/lib/practice-session.ts");
   const i18n = await server.ssrLoadModule("/lib/i18n.ts");
+  const backgroundContract = await server.ssrLoadModule("/lib/background-contract.ts");
   for (const language of ["zh", "en"]) for (const mode of ["impromptu", "concept", "defense", "speech"]) {
     const original = createSession(mode, undefined, language);
     // Exercise the configured maximum rather than relying on a random speech
@@ -338,9 +405,13 @@ try {
     const scope = new PracticeOperationScope();
     let followUps = 0;
     let recognizedCount = 0;
+    let micStarts = 0;
+    const clock = preparationClock();
     const destinations = [];
+    const genericRouter = { push: (url) => destinations.push(url), replace: (url) => destinations.push(url) };
     const generic = hookHarness("app/practice/page.tsx", "default", {
       modules: {
+        "next/navigation": { useRouter: () => genericRouter },
         "lucide-react": new Proxy({}, { get: (_, key) => String(key) }),
         "@/components/ui/button": { Button: "button" },
         "@/components/training/presentation": new Proxy({}, { get: (_, key) => String(key) }),
@@ -349,12 +420,13 @@ try {
         "@/lib/frameworks": { getFramework: () => undefined },
         "@/lib/frameworks/basic-english": { getBasicFrameworkCopy: () => undefined },
         "@/lib/practice-session": practiceModule,
+        "@/lib/background-contract": backgroundContract,
       },
       moduleFactory: (react) => ({
         "@/hooks/use-audio-recorder": { useAudioRecorder: () => {
           const [state, setState] = react.useState("idle");
           return { audioBlob: new Blob(["audio"]), audioUrl: "blob:test", errorMessage: "", microphoneState: "granted", recorderState: state,
-            start: async () => { setState("recording"); return true; },
+            start: async () => { micStarts++; setState("recording"); return true; },
             stop: async () => { setState("recorded"); return { blob: new Blob(["audio"]), durationMs: 25_000 }; }, reset: () => setState("idle") };
         } },
         "@/hooks/use-speech-transcription": { useSpeechTranscription: () => {
@@ -365,7 +437,7 @@ try {
         } },
       }),
       globals: {
-        window: { ...globalThis.window, setTimeout, clearTimeout, setInterval, clearInterval, location: { assign: (url) => destinations.push(url) } },
+        window: { ...globalThis.window, setTimeout, clearTimeout, setInterval, clearInterval, ...clock, location: { assign: (url) => destinations.push(url) } },
         fetch: async () => { followUps++; return { ok: true, json: async () => ({ question: `Follow-up ${followUps}` }) }; },
       },
     });
@@ -385,8 +457,26 @@ try {
     }
     for (let i = 0; i <= original.followUpCount; i++) {
       let tree = generic.render();
-      await button(tree, i === 0 ? i18n.getModeCopy(mode, language).answerLabel : copy.answerFollowUp)();
+      const config = practiceModule.getModeConfig(mode);
+      if (i > 0 || config.preparationType === "timed") {
+        for (let left = i > 0 ? config.followUpPreparationSeconds : config.preparationSeconds; left > 0; left--) {
+          assert.equal(micStarts, i, "Recording started before preparation expired");
+          clock.tick(); tree = generic.render();
+        }
+        await new Promise((done) => setImmediate(done));
+        tree = generic.render();
+        if (mode === "defense") {
+          assert.equal(micStarts, i, "Interview countdown must not request the microphone");
+          assert.ok(flatten(tree).some(node => node.type === "textarea"), "Interview countdown must open the text answer");
+          await button(tree, language === "en" ? "Use recording instead" : "改用录音")();
+        }
+      } else {
+        assert.equal(clock.pending(), 0, "Untimed opening must not schedule a countdown");
+        await button(tree, i18n.getModeCopy(mode, language).answerLabel)();
+      }
       tree = generic.render();
+      assert.equal(micStarts, i + 1);
+      assert.equal(clock.pending(), 0);
       const stop = button(tree, copy.endAnswer); await Promise.all([stop(), stop()]); tree = generic.render();
       const confirm = button(tree, copy.confirmContinue); await Promise.all([confirm(), confirm()]);
       assert.equal(loadSession().turns[i].answer, `Answer ${i}`);
@@ -397,5 +487,141 @@ try {
     generic.unmount(); scope.close();
     check(`actual ${language}/${mode} page handlers: recording, transcript association, duplicate stop/confirm, configured follow-ups and feedback navigation (simulated providers)`);
   }
+
+  const earlyBase = createSession("defense", undefined, "zh");
+  const earlySession = {
+    ...earlyBase,
+    personalized: true,
+    followUpCount: 5,
+    round: 2,
+    turns: [
+      { ...earlyBase.turns[0], answer: "第一轮已确认回答" },
+      { ...earlyBase.turns[0], question: "第一追问", answer: "第二轮已确认回答" },
+      { ...earlyBase.turns[0], question: "第二追问" },
+    ],
+  };
+  saveSession(earlySession);
+  const earlyScope = new PracticeOperationScope();
+  const earlyDestinations = [];
+  let earlyCompleted = null;
+  const earlyRouter = { push: url => earlyDestinations.push(url), replace: url => earlyDestinations.push(url) };
+  const earlyPage = hookHarness("app/practice/page.tsx", "default", {
+    modules: {
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => earlyRouter },
+      "lucide-react": new Proxy({}, { get: (_, key) => String(key) }),
+      "@/components/ui/button": { Button: "button" },
+      "@/components/training/presentation": new Proxy({}, { get: (_, key) => String(key) }),
+      "@/hooks/use-practice-operation": { usePracticeOperation: () => earlyScope },
+      "@/lib/i18n": i18n,
+      "@/lib/frameworks": { getFramework: () => undefined },
+      "@/lib/frameworks/basic-english": { getBasicFrameworkCopy: () => undefined },
+      "@/lib/practice-session": practiceModule,
+      "@/lib/background-contract": backgroundContract,
+      "@/lib/training-client": {
+        openTraining: async snapshot => snapshot,
+        saveTrainingAnswer: async () => {},
+        completeTraining: async snapshot => { earlyCompleted = snapshot; },
+        nextSavedInterviewQuestion: async () => {
+          throw Object.assign(new Error("Synthetic material exhaustion"), { code: "BACKGROUND_MATERIAL_EXHAUSTED" });
+        },
+      },
+    },
+    moduleFactory: (react) => ({
+      "@/hooks/use-audio-recorder": { useAudioRecorder: () => {
+        const [state, setState] = react.useState("idle");
+        return { audioBlob: new Blob(["audio"]), audioUrl: "blob:test", errorMessage: "", microphoneState: "granted", recorderState: state,
+          start: async () => { setState("recording"); return true; },
+          stop: async () => { setState("recorded"); return { blob: new Blob(["audio"]), durationMs: 25_000 }; },
+          reset: () => setState("idle") };
+      } },
+      "@/hooks/use-speech-transcription": { useSpeechTranscription: () => {
+        const [transcript, setTranscript] = react.useState("");
+        return { transcript, transcriptionResult: { rawTranscript: transcript, timing: { source: "none" } }, errorMessage: "", isSupported: true, statusMessage: "",
+          reset: () => setTranscript(""), setTranscript,
+          transcribe: async () => { setTranscript("第三轮已确认回答"); return true; } };
+      } },
+    }),
+    globals: {
+      window: { ...globalThis.window, setTimeout, clearTimeout, setInterval, clearInterval, location: { assign: url => earlyDestinations.push(url) } },
+      fetch: async () => { throw new Error("No provider call is allowed after material exhaustion"); },
+    },
+  });
+  const earlyCopy = i18n.getUi("zh").practice;
+  earlyPage.render();
+  await new Promise(done => setTimeout(done, 0));
+  await button(earlyPage.render(), earlyCopy.answerFollowUp)();
+  let earlyTree = earlyPage.render();
+  await button(earlyTree, earlyCopy.endAnswer)();
+  earlyTree = earlyPage.render();
+  await button(earlyTree, earlyCopy.confirmContinue)();
+  await new Promise(done => setTimeout(done, 0));
+  assert.ok(earlyCompleted);
+  assert.equal(earlyCompleted.stage, "complete");
+  assert.equal(earlyCompleted.followUpCount, 2);
+  assert.equal(earlyCompleted.plannedFollowUpCount, 5);
+  assert.equal(earlyCompleted.completionReason, "material_exhausted");
+  assert.equal(earlyCompleted.turns.length, 3);
+  assert.ok(earlyCompleted.turns.every(turn => turn.answer));
+  assert.deepEqual(earlyDestinations, ["/feedback"]);
+  earlyPage.unmount(); earlyScope.close();
+  check("actual personalized page ends at 3/6 on material exhaustion and routes to feedback without padding or a provider retry");
+
+  const longBase = createSession("defense", undefined, "zh");
+  saveSession(longBase);
+  const longScope = new PracticeOperationScope();
+  let longSaved = false, longCompleted = false;
+  const longPage = hookHarness("app/practice/page.tsx", "default", {
+    modules: {
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ push() {}, replace() {} }) },
+      "lucide-react": new Proxy({}, { get: (_, key) => String(key) }),
+      "@/components/ui/button": { Button: "button" },
+      "@/components/training/presentation": new Proxy({}, { get: (_, key) => String(key) }),
+      "@/hooks/use-practice-operation": { usePracticeOperation: () => longScope },
+      "@/lib/i18n": i18n,
+      "@/lib/frameworks": { getFramework: () => undefined },
+      "@/lib/frameworks/basic-english": { getBasicFrameworkCopy: () => undefined },
+      "@/lib/practice-session": practiceModule,
+      "@/lib/background-contract": backgroundContract,
+      "@/lib/training-client": {
+        openTraining: async snapshot => snapshot,
+        saveTrainingAnswer: async () => { longSaved = true; },
+        completeTraining: async () => { longCompleted = true; },
+        nextSavedInterviewQuestion: async () => { throw new Error("unexpected"); },
+      },
+    },
+    moduleFactory: (react) => ({
+      "@/hooks/use-audio-recorder": { useAudioRecorder: () => {
+        const [state, setState] = react.useState("idle");
+        return { audioBlob: null, audioUrl: null, errorMessage: "", microphoneState: "granted", recorderState: state,
+          start: async () => { setState("recording"); return true; },
+          stop: async () => { setState("recorded"); return { blob: new Blob(["audio"]), durationMs: 25_000 }; },
+          reset: () => setState("idle") };
+      } },
+      "@/hooks/use-speech-transcription": { useSpeechTranscription: () => {
+        const [transcript, setTranscript] = react.useState("");
+        return { transcript, transcriptionResult: null, errorMessage: "", isSupported: true, statusMessage: "", reset: () => setTranscript(""), setTranscript, transcribe: async () => false };
+      } },
+    }),
+    globals: {
+      window: { ...globalThis.window, setTimeout, clearTimeout, setInterval, clearInterval, location: { assign() {} } },
+      fetch: async () => { throw new Error("No request is allowed for an over-limit answer"); },
+    },
+  });
+  longPage.render();
+  await new Promise(done => setTimeout(done, 0));
+  button(longPage.render(), "文字作答")();
+  let longTree = longPage.render();
+  const textarea = flatten(longTree).find(node => node.type === "textarea" && node.props?.id === "transcript");
+  assert.ok(textarea);
+  textarea.props.onChange({target:{value:"长".repeat(2001)}});
+  longTree = longPage.render();
+  const overLimitConfirm = flatten(longTree).find(node => node.type === "button" && textOf(node).includes("确认文字并继续"));
+  assert.equal(overLimitConfirm.props.disabled, true);
+  assert.match(textOf(longTree), /单轮上限为 2,000 字/);
+  assert.equal(longSaved, false); assert.equal(longCompleted, false);
+  longPage.unmount(); longScope.close();
+  check("actual interview page blocks an over-limit answer before confirmation and saves nothing");
 } finally { await server.close(); }
 console.log(JSON.stringify({ passed: checks.length, checks, limitation: "Browser APIs are simulated. No real recording or provider call in this script." }, null, 2));

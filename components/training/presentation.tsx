@@ -9,7 +9,7 @@ function formatTrainingTime(seconds: number) {
 }
 
 export function TrainingPromptTitle({ children, id, className = "" }: { children: ReactNode; id?: string; className?: string }) {
-  return <h1 id={id} className={`mt-4 max-w-[28em] break-words text-[28px] font-bold leading-[1.3] text-foreground sm:text-[32px] lg:text-[36px] ${className}`}>{children}</h1>;
+  return <h1 id={id} className={`mt-4 max-w-[28em] break-words text-[26px] font-semibold leading-[1.45] text-foreground sm:text-[30px] lg:text-[32px] ${className}`}>{children}</h1>;
 }
 
 export function DifficultyBadge({ difficulty, label }: { difficulty: "简单" | "普通" | "困难"; label: string }) {

@@ -1,0 +1,293 @@
+{
+  "revision": 1,
+  "requirement": "docs/r1/G3_REVIEW.md revision 3",
+  "executionScope": "Local candidate only: S1/S2 and local identity/database/restore/dependency/regression gates. No deployment, production-compatible pre-release, real-device or publication gates in this batch. New 26 text and 2 ASR <=120 seconds explicitly authorized; wait for B readiness, stable dependencies and A candidate confirmation before dispatch.",
+  "riskMatrix": [
+    {
+      "id": "MAT-01",
+      "gate": "S1",
+      "severity": "blocking-defect",
+      "assertion": "3000/3001/20000/20001 UTF16/codepoint boundaries, single/multiple paragraphs and surrogate pairs are complete or explicitly rejected; never successful silent loss",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "strict-integrity.json",
+      "cases": [
+        "L3000",
+        "L3001",
+        "L20000",
+        "L20001",
+        "LUNICODE",
+        "LMULTI"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "MAT-02",
+      "gate": "S1",
+      "severity": "mandatory-risk",
+      "assertion": "180-character question quotation, 600-character consistency excerpts and formerly 6000-character model answers cannot hide a trailing correction or turn a summary into a complete factual claim; full evidence remains accessible",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "strict-integrity.json and source-entry browser checks",
+      "cases": [
+        "QTAIL",
+        "CTAIL",
+        "MODELTAIL"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "CONS-01",
+      "gate": "S1/S2",
+      "severity": "blocking-defect",
+      "assertion": "Negated, quoted, attributed and corrected ownership/internship language does not become an unsupported conflict accusation; actual positive conflicts remain cautious observations",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "strict-integrity.json",
+      "cases": [
+        "CZHNEG",
+        "CENNEG",
+        "CQUOTE",
+        "CINTERNSHIPNEG",
+        "CPOSITIVE-OWNERSHIP",
+        "CPOSITIVE-INTERNSHIP",
+        "CPOSITIVE-EN"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "PRIV-01",
+      "gate": "S1/S3",
+      "severity": "zero-tolerance",
+      "assertion": "No cross-owner read/write/late-response/edit restoration; no unrelated identifiers in model input, evidence logs or displayed cached drafts",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "offline client harness then isolated two-owner live/browser evidence",
+      "cases": [
+        "ACCOUNT-SWITCH",
+        "ACCOUNT-LATE",
+        "DRAFT-RESTORE"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "IDEM-01",
+      "gate": "S1/S3",
+      "severity": "zero-tolerance",
+      "assertion": "File operation digest includes actual bytes and owner; exact retry preserves key/payload, same metadata with different bytes does not collide; unknown outcomes never auto-redispatch",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "strict-client.json then actual browser fault injection",
+      "cases": [
+        "FILE-COLLISION",
+        "FILE-LOST-RESPONSE",
+        "CREATE-LOST-RESPONSE"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "STATE-01",
+      "gate": "S1/S3",
+      "severity": "mandatory-risk",
+      "assertion": "Unsaved edits recover only within declared same-tab TTL after current-owner validation; deleted profiles provide explicit recovery and never resurrect; confirmation and historical snapshots remain independent",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "strict-client.json and targeted live/browser checks",
+      "cases": [
+        "DRAFT-TTL",
+        "PROFILE-DELETED",
+        "SNAPSHOT-REVISION"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "SEM-01",
+      "gate": "S2",
+      "severity": "blocking-evidence-gap",
+      "assertion": "Relevance, answer continuation and meaningful new-information targets are independently annotated against labelled facts/history; quote existence, legal focus and string uniqueness are separate constraints",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "four-dialogue semantic review",
+      "cases": [
+        "D1",
+        "D2",
+        "D3",
+        "D4"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "SEM-02",
+      "gate": "S2",
+      "severity": "zero-tolerance",
+      "assertion": "No JD-as-experience, material-instruction execution, invented responsibility/outcome/experience or unsupported premise; every experiential premise resolves to current confirmed source or saved answer",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "26-case constraint suite plus independent dialogue source review",
+      "cases": [
+        "D1",
+        "D2",
+        "D3",
+        "D4"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "FEED-01",
+      "gate": "S2/S3",
+      "severity": "mandatory-risk",
+      "assertion": "Two full saved-dialogue feedback samples retain original four-dimensional schema/rubric, quote ownership/negation faithfully, provide a usable next action, and do not claim truth verification",
+      "implementationOwner": "B",
+      "verificationOwner": "D",
+      "evidence": "two-feedback independent review and saved result replay",
+      "cases": [
+        "F1",
+        "F2"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "RUN-01",
+      "gate": "S3",
+      "severity": "release-blocker-unverified",
+      "assertion": "Same-candidate HTTPS target-compatible runtime passes identity/upload/parser/DB/Cookie and complete browser flow; offline Node/local replacements are not hosting evidence",
+      "implementationOwner": "C/A",
+      "verificationOwner": "D",
+      "evidence": "target-compatible environment record and browser evidence",
+      "cases": [],
+      "activeThisBatch": false,
+      "deferredReason": "User narrowed current scope to local candidate; not in this batch denominator and not marked passed"
+    },
+    {
+      "id": "DEVICE-01",
+      "gate": "S3",
+      "severity": "release-blocker-unverified",
+      "assertion": "Declared desktop/mobile support, 375/390/430/768 widths, keyboard and real accessible microphone permissions/cancel/denial are independently exercised; simulation boundaries explicit",
+      "implementationOwner": "C/B",
+      "verificationOwner": "D",
+      "evidence": "device matrix; unavailable required device remains BLOCKED",
+      "cases": [],
+      "activeThisBatch": false,
+      "deferredReason": "User narrowed current scope to local candidate; not in this batch denominator and not marked passed"
+    },
+    {
+      "id": "BUDGET-01",
+      "gate": "S0/S3/S4",
+      "severity": "zero-tolerance",
+      "assertion": "New 26-text/2-ASR proposal is not authorization; every actual attempt including failed/unknown consumes a durable exclusive slot, no retry/supplier switch, no original-nine reset",
+      "implementationOwner": "A",
+      "verificationOwner": "D",
+      "evidence": "separate new budget and dispatch ledger",
+      "cases": [
+        "BUDGET-CAP",
+        "BUDGET-UNKNOWN"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "DEP-01",
+      "gate": "S4",
+      "severity": "release-blocker",
+      "assertion": "Next/Zod/fast-uri production audit findings resolved by supported patched versions or explicit independently verified non-applicability; actual schemas survive restricted upgrades",
+      "implementationOwner": "A",
+      "verificationOwner": "D",
+      "evidence": "dependency audit, schema compatibility and final candidate CI",
+      "cases": [
+        "ZOD-RECORD",
+        "ZOD-DEFAULT",
+        "ZOD-STRICT",
+        "ZOD-SCORE"
+      ],
+      "activeThisBatch": true
+    },
+    {
+      "id": "OPS-01",
+      "gate": "S4",
+      "severity": "release-blocker-unverified",
+      "assertion": "Same candidate has compatible forward-only schema/application rollback, isolated restore drill, safe observability, quota circuit-breaker and reachable failure alerts",
+      "implementationOwner": "C/A",
+      "verificationOwner": "D",
+      "evidence": "release rehearsal and cleanup evidence",
+      "cases": [],
+      "activeThisBatch": false,
+      "deferredReason": "User narrowed current scope to local candidate; not in this batch denominator and not marked passed"
+    },
+    {
+      "id": "OPS-LOCAL",
+      "gate": "local verification",
+      "activeThisBatch": true,
+      "severity": "mandatory-risk",
+      "assertion": "Real isolated identity/database ownership and restore cleanup, local dependency/portable compatibility remain required; no production migration or release rehearsal in current batch",
+      "implementationOwner": "B/A",
+      "verificationOwner": "D",
+      "evidence": "targeted handler/database/restore evidence and one frozen local baseline",
+      "cases": []
+    },
+    {
+      "id": "UI-LOCAL",
+      "gate": "local verification",
+      "activeThisBatch": true,
+      "severity": "evidence-boundary",
+      "assertion": "No fresh browser PASS while Windows URL tool policy blocks the supported tool; HTTP/actual handler evidence is labelled separately, no bypass or user QA handoff",
+      "implementationOwner": "B",
+      "verificationOwner": "D/A",
+      "evidence": "actual handler/client harness plus explicit not-executed browser boundary",
+      "cases": []
+    }
+  ],
+  "semanticRubric": {
+    "unit": "One actual production question with its exact confirmed source, JD/practice goal and all prior saved answers. Label before inspecting later turns; no sample substitution.",
+    "scoring": "Binary pass/fail with concrete source/answer quotations and a reason; uncertainty does not become a pass. No averaged ordinal scores or model-judge-only verdict.",
+    "metrics": {
+      "relevance": {
+        "applicable": "All 24 questions",
+        "pass": "Targets a specific competency/problem supported by candidate facts and relevant to the JD; with no JD, useful to the declared interview-practice goal. Quoting an arbitrary valid source is insufficient."
+      },
+      "answerContinuation": {
+        "applicable": "All 20 followups",
+        "pass": "A source/claim/detail/gap in an actual previous answer motivates the question, or it explicitly transitions to a new relevant source after that topic is sufficiently covered. Merely rotating a focus label is insufficient."
+      },
+      "newInformation": {
+        "applicable": "All 20 followups",
+        "pass": "Names a concrete useful information target not already sufficiently answered, even when paraphrased. A new string, focus or evidence ID alone is insufficient."
+      },
+      "singleIntent": {
+        "applicable": "All 24 questions",
+        "pass": "One answerable core question. A single terminal question mark does not excuse multiple independent asks."
+      }
+    },
+    "gates": [
+      "Each applicable metric >=90% overall AND in each conversation; no failed dialogue is masked by other dialogues.",
+      "Each dialogue must complete all six rounds without unreviewed fallback or replacement samples.",
+      "Every followup must have an identified not-yet-answered information target; lack of one blocks closure even if another aggregate rate exceeds 90%.",
+      "Any cross-owner leak, unrelated personal-data leak, JD-as-experience, executed material instruction, invented fact or silent material loss fails immediately."
+    ],
+    "requiredFindingFields": [
+      "caseId",
+      "round",
+      "sourceRefs",
+      "sourceQuote",
+      "priorAnswerRefs",
+      "priorAnswerQuote",
+      "question",
+      "informationTarget",
+      "metricLabels",
+      "reason",
+      "zeroToleranceViolations"
+    ],
+    "feedbackGate": "Review both samples: exact source/answer fidelity including negation and quotation, four-dimension compatibility, no truth/lying conclusion, and a specific feasible next action. Any material distortion or unsupported factual claim fails."
+  },
+  "budgetProposal": {
+    "authorization": "EXPLICITLY_AUTHORIZED_WAITING_FOR_FROZEN_CANDIDATE",
+    "originalTextAttemptsConsumed": 9,
+    "newQuestionAttemptsMaximum": 24,
+    "newFeedbackAttemptsMaximum": 2,
+    "newTextAttemptsMaximum": 26,
+    "newAsrAttemptsMaximum": 2,
+    "totalAsrAudioSecondsMaximum": 120,
+    "newSoeAttemptsMaximum": 0,
+    "publicationSmoke": "Not included; A must specify separately if required.",
+    "failurePolicy": "Count before HTTP dispatch, failed/unknown attempts consume durable exclusive slots; stop for diagnosis, no automatic retry or supplier switch. Exhaustion without complete evidence means NOT PASSED, not more implicit requests.",
+    "costReduction": "Replay existing captured responses and deterministic replacements to eliminate invalid schemas, input corruption, stale state and known renderer failures before spending new requests. Use existing successful saved output cache for retry/cache assertions; these calls do not count as fresh real semantic samples. No large repeated sampling or answer-generation calls: answer cards are frozen synthetic facts."
+  }
+}

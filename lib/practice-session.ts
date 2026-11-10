@@ -1,3 +1,4 @@
+import { archiveGuestSnapshot } from "@/lib/guest-history";
 import type { Language } from "./i18n";
 import { selectConcept, selectConceptByType } from "./concept-bank";
 import { getConceptQuestionTypeId } from "./frameworks/concept-types";
@@ -6,6 +7,7 @@ import { QUESTION_TYPES } from "./frameworks/question-types";
 import type { ConceptQuestionTypeId, FrameworkId, FrameworkSnapshot, QuestionTypeId, StepGuidance } from "./frameworks/types";
 import type { ImpromptuTask } from "./impromptu-task";
 import { getBasicFrameworkSnapshot, selectBasicImpromptuTopic, selectReferenceFrameworkForTopic } from "./basic-training";
+import type { CareerIntent, InterviewCompletionReason } from "./background-contract";
 export type PracticeMode = "impromptu" | "concept" | "defense" | "speech";
 export type PlannedPracticeMode = "ielts" | "thesis_defense";
 export type TrainingModeId = PracticeMode | PlannedPracticeMode;
@@ -57,6 +59,8 @@ export interface ModeConfig extends ModeProductConfig {
 }
 
 export interface Turn {
+  evidenceRefs?: string[];
+  interviewFocus?: string;
   question: string;
   answer?: string;
   source?: "bank" | "ai" | "fallback";
@@ -75,6 +79,7 @@ export interface Turn {
 }
 
 export interface PracticeSession {
+  personalized?: boolean;
   id: string;
   mode: PracticeMode;
   modeName: string;
@@ -85,6 +90,9 @@ export interface PracticeSession {
   stage: PracticeStage;
   round: number;
   followUpCount: number;
+  plannedFollowUpCount?: number;
+  completionReason?: InterviewCompletionReason;
+  careerIntent?: CareerIntent;
   turns: Turn[];
   startedAt: string;
   retryOfSessionId?: string;
@@ -513,7 +521,7 @@ export async function requestGeneratedQuestion(mode: PracticeMode, trainingLangu
   const response = await fetch("/api/question", {
     signal: signal ?? AbortSignal.timeout(45_000),
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
     body: JSON.stringify({
       mode,
       trainingLanguage,
@@ -652,6 +660,8 @@ export function createRetrySession(session: PracticeSession): PracticeSession {
       task: firstTurn.task,
       generationSource: firstTurn.source === "bank" ? "local-pool" : firstTurn.source,
     }, session.trainingLanguage),
+    ...(session.careerIntent ? {careerIntent:session.careerIntent} : {}),
+    ...(session.mode === "defense" && !session.personalized && session.followUpCount === 2 ? {followUpCount:2} : {}),
     retryOfSessionId: session.id,
   };
 }
@@ -744,6 +754,7 @@ export function createFollowUp(session: PracticeSession): string {
 
 export function saveSession(session: PracticeSession) {
   window.sessionStorage.setItem("speakup-session", JSON.stringify(session));
+  archiveGuestSnapshot(session);
 }
 
 export function loadSession(): PracticeSession | null {
@@ -772,7 +783,8 @@ export function loadSession(): PracticeSession | null {
       language: sessionLanguage,
       followUpCount: parsed.mode === "speech"
         ? parsed.stage === "complete" ? parsed.round : parsed.turns[0]?.task?.maxFollowUps ?? parsed.followUpCount ?? modeInfo.followUpCount
-        : modeInfo.followUpCount,
+        : parsed.mode === "defense" && parsed.completionReason === "material_exhausted" ? parsed.followUpCount
+        : parsed.mode === "defense" && !parsed.personalized && parsed.followUpCount === 2 ? 2 : modeInfo.followUpCount,
       turns: parsed.turns.map((turn) => hydrateTurnMeta(turn, parsed.mode, sessionLanguage)),
     };
   } catch {

@@ -1,0 +1,67 @@
+name: R1 baseline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check:baseline
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-auth-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-data-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-ownership-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-quota-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-backup-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-training-persistence.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-account-controls.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-corpus.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-foundation.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-files.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-quality.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-strict-integrity.mjs candidate
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-entry-flow.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-client.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-schema.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-budget.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-target-budget.mjs
+      - run: node --import ./scripts/baseline/offline-network.mjs scripts/check-background-targets.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: baseline-${{ github.sha }}
+          path: |
+            artifacts/g3-entry-flow/offline.json
+            artifacts/g3-strict/offline/*.json
+            artifacts/g0/
+            artifacts/g1/auth-offline.json
+            artifacts/g1/data-offline.json
+            artifacts/g1/ownership-offline.json
+            artifacts/g1-quota/offline.json
+            artifacts/g1-backup/foundation.json
+            artifacts/g2-training/foundation.json
+            artifacts/g6-account-controls/offline.json
+            artifacts/g3-background/corpus.json
+            artifacts/g3-background/foundation.json
+            artifacts/g3-background/files.json
+            artifacts/g3-background/quality-offline.json
+          if-no-files-found: warn

@@ -1,5 +1,7 @@
 # EclipSay V0.2 GPT 交接说明
 
+> 2026-11-02：当前接手入口为 [AGENT_HANDOFF.md](AGENT_HANDOFF.md) 与 docs/r1/G6_STATE.md；下述旧路径、分支和状态仅为历史资料。
+
 > 2026-10-15：以下为历史交接内容。当前产品范围和进度请优先阅读 [CURRENT_STATUS.md](./CURRENT_STATUS.md)，不要据此将 IELTS 视为尚未实现。
 
 更新时间：2026-09-23  

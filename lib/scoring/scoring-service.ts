@@ -7,6 +7,7 @@ import { getScoringPrompt } from "./prompts";
 import { calculateDeliveryMetrics } from "../delivery/metrics";
 import { verifiedDeliveryFeedback } from "../delivery/feedback";
 import { parseEvaluationModelText, type EvaluationResult } from "./schema";
+import { isPreviewBudgetRejection, PreviewBudgetExhaustedError } from "../server/quota/pre-dispatch";
 
 export interface ScoringTurn {
   question: string;
@@ -31,9 +32,6 @@ type DeepSeekResponse = {
   choices?: Array<{ message?: { content?: string } }>;
 };
 
-type DeepSeekErrorResponse = {
-  error?: { code?: string | null; message?: string; type?: string };
-};
 
 export class ScoringServiceError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -133,6 +131,7 @@ export async function scoreConversation(input: ScoringInput, signal?: AbortSigna
   const requestModelContent = async () => {
     const response = await fetch(`${process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com"}/chat/completions`, {
       method: "POST",
+      redirect: "error", cache: "no-store",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -142,13 +141,8 @@ export async function scoreConversation(input: ScoringInput, signal?: AbortSigna
     });
 
     if (!response.ok) {
-      const providerError = await response.json().catch(() => ({})) as DeepSeekErrorResponse;
-      console.error("deepseek_scoring_failed", {
-        status: response.status,
-        code: providerError.error?.code ?? "unknown",
-        type: providerError.error?.type ?? "unknown",
-        message: providerError.error?.message?.slice(0, 240) ?? "No provider message",
-      });
+      // Provider diagnostics may echo untrusted candidate material; never log bodies.
+      console.error('deepseek_scoring_failed', {status:response.status});
       throw new ScoringServiceError(502, providerErrorMessage(response.status));
     }
 
@@ -159,55 +153,37 @@ export async function scoreConversation(input: ScoringInput, signal?: AbortSigna
   };
 
   try {
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const content = await requestModelContent();
-      try {
-        const parsed = parseEvaluationModelText(content, input.mode);
-        const verifiedFluency = verifiedDeliveryFeedback(objectiveDelivery, parsed.deliveryAnalysis, input.feedbackLanguage);
-        const deliveryPerformance: EvaluationResult["deliveryPerformance"] = observations.length
-          ? {
-              status: "available",
-              metricsVersion: objectiveDelivery.metricsVersion,
-              recordingDurationMs: objectiveDelivery.recordingDurationMs,
-              effectiveUnitCount: objectiveDelivery.effectiveUnitCount,
-              speakingRate: objectiveDelivery.speakingRate,
-              fluency: {
-                fillerCandidateCount: objectiveDelivery.fluency.fillerCandidateCount,
-                fillerCount: verifiedFluency.fillerCount,
-                fillerWords: verifiedFluency.fillerWords,
-                repetitionCandidateCount: objectiveDelivery.fluency.repetitionCandidateCount,
-                repetitionCount: verifiedFluency.repetitionCount,
-                selfCorrectionCount: parsed.deliveryAnalysis.selfCorrectionCount,
-                feedback: verifiedFluency.feedback,
-              },
-              pauseAnalysis: objectiveDelivery.pauseAnalysis,
-            }
-          : { status: "unavailable" };
-        return { schemaVersion: 2, contentPerformance: parsed.contentPerformance, deliveryPerformance };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Unknown validation error";
-        if (attempt === 1) {
-          console.error("deepseek_scoring_invalid_json_retry", message);
-          // The existing retry must address the validation error rather than
-          // regenerate the same invalid structure. Keep strict validation and
-          // the original attempt/time budget; do not repair or invent scores.
-          requestPayload.messages.push(
-            { role: "assistant", content },
-            { role: "user", content: [
-              "上一份 JSON 未通过结构校验。请针对以下错误修正后，只返回符合原定结构的完整 JSON：",
-              message.slice(0, 1500),
-              "不要新增解释性字段。dimensions 每项只能包含 key、name、score、maxScore、diagnosis、evidence。",
-              "不得添加 dependencies、dimensionNote 或其他额外键。保持原有评分标准，在符合字段约束的前提下保留原分数及真实依据，不要为了修复结构重新改分或编造内容。",
-            ].join("\n") },
-          );
-          continue;
-        }
-        console.error("deepseek_scoring_invalid_json", message);
-        throw new ScoringServiceError(502, "评分生成失败，请重新生成。");
-      }
+    const content = await requestModelContent();
+    try {
+      const parsed = parseEvaluationModelText(content, input.mode);
+      const verifiedFluency = verifiedDeliveryFeedback(objectiveDelivery, parsed.deliveryAnalysis, input.feedbackLanguage);
+      const deliveryPerformance: EvaluationResult["deliveryPerformance"] = observations.length
+        ? {
+            status: "available",
+            metricsVersion: objectiveDelivery.metricsVersion,
+            recordingDurationMs: objectiveDelivery.recordingDurationMs,
+            effectiveUnitCount: objectiveDelivery.effectiveUnitCount,
+            speakingRate: objectiveDelivery.speakingRate,
+            fluency: {
+              fillerCandidateCount: objectiveDelivery.fluency.fillerCandidateCount,
+              fillerCount: verifiedFluency.fillerCount,
+              fillerWords: verifiedFluency.fillerWords,
+              repetitionCandidateCount: objectiveDelivery.fluency.repetitionCandidateCount,
+              repetitionCount: verifiedFluency.repetitionCount,
+              selfCorrectionCount: parsed.deliveryAnalysis.selfCorrectionCount,
+              feedback: verifiedFluency.feedback,
+            },
+            pauseAnalysis: objectiveDelivery.pauseAnalysis,
+          }
+        : { status: "unavailable" };
+      return { schemaVersion: 2, contentPerformance: parsed.contentPerformance, deliveryPerformance };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown validation error";
+      console.error("deepseek_scoring_invalid_json", message);
+      throw new ScoringServiceError(502, "评分生成失败，请重新生成。");
     }
-    throw new ScoringServiceError(502, "评分生成失败，请重新生成。");
   } catch (error) {
+    if (isPreviewBudgetRejection(error)) throw new PreviewBudgetExhaustedError();
     if (error instanceof ScoringServiceError) throw error;
     if (error instanceof Error && error.name === "AbortError") {
       throw new ScoringServiceError(504, "评分生成超时，请重新生成。");

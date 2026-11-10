@@ -7,6 +7,8 @@ import type { ImpromptuTask } from "@/lib/impromptu-task";
 import { scoreConversation, ScoringServiceError, type ScoringInput } from "@/lib/scoring/scoring-service";
 import { enforceRateLimit } from "@/lib/api-rate-limit";
 import { readJsonRequest } from "@/lib/api-request";
+import { executePaidResponse } from "@/lib/server/quota/request";
+import { exceedsOrdinaryScoringLimits, ORDINARY_SCORING_ANSWER_LIMIT, ORDINARY_SCORING_QUESTION_LIMIT, ORDINARY_SCORING_TOTAL_LIMIT } from "@/lib/server/ordinary-scoring";
 
 type ScoringRequest = {
   mode?: PracticeMode;
@@ -106,10 +108,10 @@ function parseRequest(body: ScoringRequest): ScoringInput | null {
     answer: turn.answer?.trim() ?? "",
     deliveryObservation: parseDeliveryObservation(turn.deliveryObservation),
   }));
-  if (turns.some((turn) => !turn.question || !turn.answer || turn.question.length > 1000 || turn.answer.length > 6000)) {
+  if (turns.some((turn) => !turn.question || !turn.answer || turn.question.length > ORDINARY_SCORING_QUESTION_LIMIT || turn.answer.length > ORDINARY_SCORING_ANSWER_LIMIT)) {
     return null;
   }
-  if (turns.reduce((total, turn) => total + turn.question.length + turn.answer.length, 0) > 18_000) return null;
+  if (turns.reduce((total, turn) => total + turn.question.length + turn.answer.length, 0) > ORDINARY_SCORING_TOTAL_LIMIT) return null;
   return {
     mode: body.mode,
     difficulty: body.difficulty,
@@ -135,8 +137,14 @@ export async function POST(request: Request) {
   const body = incoming.data as ScoringRequest;
 
   const input = parseRequest(body);
-  if (!input) return Response.json({ error: "评分所需的完整对话不存在或格式不正确。" }, { status: 400 });
+  if (!input) return Response.json({
+    error: exceedsOrdinaryScoringLimits(body)
+      ? `回答或对话超过评分上限：单轮回答最多 ${ORDINARY_SCORING_ANSWER_LIMIT} 字，整场题目与回答合计最多 ${ORDINARY_SCORING_TOTAL_LIMIT} 字。内容未被截断，请返回开始新的面试。`
+      : "评分所需的完整对话不存在或格式不正确。",
+  }, { status: 400 });
+  if (!process.env.DEEPSEEK_API_KEY) return Response.json({ error: "评分暂时不可用，请稍后重试。" }, { status: 503 });
 
+  return executePaidResponse(request, { kind: "model", units: 1, input: body }, async () => {
   try {
     return Response.json({ result: await scoreConversation(input, request.signal) });
   } catch (error) {
@@ -145,4 +153,5 @@ export async function POST(request: Request) {
     }
     return Response.json({ error: "评分生成失败，请重新生成。" }, { status: 500 });
   }
+  });
 }

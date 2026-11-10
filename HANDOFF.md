@@ -1,5 +1,7 @@
 # EclipSay（即言）项目交接文档
 
+> 当前接手入口为 [AGENT_HANDOFF.md](AGENT_HANDOFF.md) 与 docs/r1/G6_STATE.md。以下为2026-09历史快照，不代表当前分支、账号功能、GitHub地址或验收状态。
+
 > 更新时间：2026-09-18
 > 当前线上断点：以 `origin/main` 为准；本次交接 tag：`handoff-2026-09-18`
 > 线上地址：https://speakup-mvp.muzy7810.chatgpt.site/  

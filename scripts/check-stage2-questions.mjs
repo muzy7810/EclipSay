@@ -9,7 +9,7 @@ globalThis.window = { localStorage: {
   setItem: (key, value) => values.set(key, String(value)),
 } };
 
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true, hmr: false } });
 try {
   const { drawMainQuestion } = await server.ssrLoadModule("/lib/practice-session.ts");
   const { part1Topics, topicSets } = await server.ssrLoadModule("/lib/ielts/question-bank.ts");

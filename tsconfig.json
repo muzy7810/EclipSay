@@ -38,7 +38,9 @@
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "**/*.mts",
+    ".next-g3-browser/types/**/*.ts",
+    ".next-g3-browser/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

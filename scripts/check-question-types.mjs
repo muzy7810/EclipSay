@@ -4,6 +4,7 @@ import { createServer } from "vite";
 const server = await createServer({
   configFile: false,
   root: process.cwd(),
+  resolve: { alias: { "@": process.cwd() } },
   server: { middlewareMode: true, hmr: false },
 });
 

@@ -1,0 +1,5 @@
+{
+  "buildCommand": "node scripts/require-edgeone-release-approval.mjs && npx --no-install next build --webpack",
+  "installCommand": "npm run install:ci",
+  "outputDirectory": ".next"
+}

@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {envId} from './data/cloud.mjs';
+import {backgroundDeleteMigrationId,migrationSource,applyBusinessMigration} from './data/migrations.mjs';
+assert.equal(process.argv.length,3);assert.match(process.argv[2],/^[a-f0-9]{64}$/);
+const environment=JSON.parse(readFileSync('artifacts/g3-background/environment.json','utf8'));
+assert.equal(environment.passed,true);assert.equal(environment.environment.envId,envId);
+assert.equal(environment.environment.autoRenew,false);assert.equal(environment.environment.overrunEnabled,false);
+const source=migrationSource(backgroundDeleteMigrationId);assert.equal(source.sha256,process.argv[2]);
+writeFileSync(`artifacts/g3-background/${source.id}-frozen.sql`,source.sql,{mode:0o600});
+const migration=applyBusinessMigration(source.id);assert.equal(migrationSource(source.id).sha256,source.sha256);
+const report={suite:'g3-background-fix',passed:true,migration,feeVerification:'Reuses this run’s recorded fixed environment/fee preflight; no setting changes.',paidProviderCalls:0};
+writeFileSync('artifacts/g3-background/fix-environment.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));

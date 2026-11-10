@@ -30,6 +30,7 @@ export function useAudioRecorder(language: Language = "zh") {
   const recordingStartedAtRef = useRef(0);
   const requestSequenceRef = useRef(0);
   const startPendingRef = useRef(false);
+  const cancelStartRef = useRef<(() => void) | null>(null);
   const stopPromiseRef = useRef<Promise<RecordedAudio | null> | null>(null);
   const cancelStopRef = useRef<(() => void) | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -49,6 +50,7 @@ export function useAudioRecorder(language: Language = "zh") {
   const reset = useCallback(() => {
     requestSequenceRef.current += 1;
     startPendingRef.current = false;
+    cancelStartRef.current?.();
     cancelStopRef.current?.();
     stopPromiseRef.current = null;
     if (recorderRef.current) {
@@ -71,10 +73,6 @@ export function useAudioRecorder(language: Language = "zh") {
     const requestId = requestSequenceRef.current + 1;
     requestSequenceRef.current = requestId;
     setErrorMessage("");
-    clearAudioUrl();
-    setAudioBlob(null);
-    chunksRef.current = [];
-
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setMicrophoneState("unsupported");
       setErrorMessage(text.micUnsupported);
@@ -86,7 +84,29 @@ export function useAudioRecorder(language: Language = "zh") {
     const requestStartedAt = Date.now();
     debugRecorder("microphone request started", { startedAt: new Date(requestStartedAt).toISOString() });
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await new Promise<MediaStream>((resolve, reject) => {
+        let settled = false;
+        const finish = (settle: () => void) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          cancelStartRef.current = null;
+          settle();
+        };
+        const timer = window.setTimeout(() => {
+          finish(() => reject(new DOMException("Microphone permission timed out", "TimeoutError")));
+        }, 15000);
+        cancelStartRef.current = () => finish(() => reject(new DOMException("Microphone request canceled", "AbortError")));
+        try {
+          void navigator.mediaDevices.getUserMedia({ audio: true }).then((requestedStream) => {
+            // The browser permission prompt itself cannot be aborted.
+            if (settled) requestedStream.getTracks().forEach((track) => track.stop());
+            else finish(() => resolve(requestedStream));
+          }, (error: unknown) => finish(() => reject(error)));
+        } catch (error) {
+          finish(() => reject(error));
+        }
+      });
       if (requestSequenceRef.current !== requestId) {
         stream.getTracks().forEach((track) => track.stop());
         debugRecorder("discarded stale microphone request", { requestId });
@@ -129,6 +149,7 @@ export function useAudioRecorder(language: Language = "zh") {
         setRecorderState("idle");
       }, { once: true }));
       recorder.start(250);
+      clearAudioUrl(); setAudioBlob(null);
       setMicrophoneState("granted");
       setRecorderState("recording");
       return true;
@@ -143,6 +164,9 @@ export function useAudioRecorder(language: Language = "zh") {
       if (name === "NotAllowedError" || name === "SecurityError") {
         setMicrophoneState("denied");
         setErrorMessage(text.micDenied);
+      } else if (name === "TimeoutError") {
+        setMicrophoneState("error");
+        setErrorMessage(text.micTimeout);
       } else if (name === "NotFoundError") {
         setMicrophoneState("error");
         setErrorMessage(text.micNotFound);
@@ -258,6 +282,7 @@ export function useAudioRecorder(language: Language = "zh") {
   useEffect(() => () => {
     requestSequenceRef.current += 1;
     startPendingRef.current = false;
+    cancelStartRef.current?.();
     cancelStopRef.current?.();
     stopPromiseRef.current = null;
     if (recorderRef.current) {

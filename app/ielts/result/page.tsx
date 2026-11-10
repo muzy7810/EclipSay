@@ -1,4 +1,5 @@
 "use client";
+import { archiveGuestSnapshot } from "@/lib/guest-history";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -9,6 +10,9 @@ import { usePracticeOperation } from "@/hooks/use-practice-operation";
 import { createIeltsSession, loadIeltsSession, saveIeltsSession, type IeltsPracticeSession } from "@/lib/ielts/session";
 
 import { ieltsScoreSchema, type IeltsScore as Score } from "@/lib/ielts/score-result";
+import { paidOperationKey } from "@/lib/paid-operation";
+
+import { openTraining, savedTrainingScore, trainingOwner, isAccountTrainingId } from "@/lib/training-client";
 
 const CRITERIA: Array<{ key: keyof Pick<Score, "fluencyCoherence" | "lexicalResource" | "grammaticalRangeAccuracy" | "pronunciation">; label: string; english: string }> = [
   { key: "fluencyCoherence", label: "流利度与连贯性", english: "Fluency and Coherence" },
@@ -26,11 +30,13 @@ export default function IeltsResultPage() {
   const attemptedRef = useRef(false);
   const operations = usePracticeOperation();
 
-  const requestScore = useCallback(async (current: IeltsPracticeSession) => {
+  const requestScore = useCallback(async (current: IeltsPracticeSession, newAssessment = false) => {
     const operation = operations.begin(180_000);
     if (!operation) return;
     setLoading(true); setError("");
     try {
+      const saved = await savedTrainingScore(current, newAssessment);
+      if (saved.stored) { setScore(ieltsScoreSchema.parse(saved.result)); return; }
       const turns = current.turns.map((turn) => ({
         part: turn.part,
         question: turn.question,
@@ -41,7 +47,7 @@ export default function IeltsResultPage() {
       if (turns.some((turn) => !turn.answer || !turn.rawTranscript)) throw new Error("部分回答内容不完整，请返回练习页检查。");
       const response = await fetch("/api/ielts/score", {
         signal: operation.signal,
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turns }),
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`ielts-score:${current.id}`) }, body: JSON.stringify({ turns }),
       });
       const result = await response.json().catch(() => ({})) as Score & { error?: string };
       if (!operation.isCurrent()) return;
@@ -52,12 +58,12 @@ export default function IeltsResultPage() {
       const validated = ieltsScoreSchema.safeParse(result);
       if (!validated.success) throw new Error("评分内容不完整，请重新生成。");
       setScore(validated.data);
-      try { window.sessionStorage.setItem(`eclipsay:ielts:score:v5:${current.id}`, JSON.stringify(result)); }
+      try { window.sessionStorage.setItem(`eclipsay:ielts:score:v5:${current.id}`, JSON.stringify(result)); archiveGuestSnapshot(current,result); }
       catch (storageError) { console.warn("ielts_score_cache_failed", storageError); }
     } catch (caught) {
       if (!operation.isCurrent()) return;
       console.error("ielts_score_request_failed", caught);
-      setError("暂时无法完成评分，请稍后重试。");
+      setError(caught instanceof Error ? caught.message : "暂时无法完成评分，请稍后重试。");
     } finally {
       if (operation.isCurrent()) setLoading(false);
       operation.finish();
@@ -65,44 +71,48 @@ export default function IeltsResultPage() {
   }, [operations]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(() => { void (async () => {
       if (attemptedRef.current) return;
       attemptedRef.current = true;
-      const current = loadIeltsSession();
+      const local = loadIeltsSession();
+      const current = local ? await openTraining(local) as IeltsPracticeSession : null;
+      if (current) saveIeltsSession(current);
       if (!current) { router.replace("/ielts/setup"); return; }
       if (current.phase !== "complete") { router.replace("/ielts/practice"); return; }
       setSession(current);
       try {
         const cached = window.sessionStorage.getItem(`eclipsay:ielts:score:v5:${current.id}`);
-        if (cached) {
+        if (cached && !(await trainingOwner()) && !isAccountTrainingId(current.id)) {
           const result = ieltsScoreSchema.safeParse(JSON.parse(cached));
           if (result.success) { setScore(result.data); setLoading(false); return; }
         }
       } catch { /* Request a fresh score when the cache is invalid. */ }
       void requestScore(current);
-    }, 0);
+    })().catch((caught) => { setError(caught instanceof Error ? caught.message : "记录载入失败。"); setLoading(false); }); }, 0);
     return () => window.clearTimeout(timer);
   }, [requestScore, router]);
 
   function restart() {
     if (!session) return;
-    const next = { ...createIeltsSession(session.scope), retryOfSessionId: session.id };
+    const fresh = createIeltsSession(session.scope);
+    const next = { ...fresh, turns: session.turns.map((turn) => ({ ...turn, answer: undefined, deliveryObservation: undefined, soe: undefined })), questionSet: session.questionSet, currentPart: session.turns[0].part, phase: session.turns[0].part === 2 ? "part2_preparation" as const : session.turns[0].part === 3 ? "part3_question" as const : "part1_question" as const, retryOfSessionId: session.id };
     try { saveIeltsSession(next); router.push("/ielts/practice"); }
     catch { setError("无法保存新的练习，请检查浏览器存储空间后重试。"); }
   }
 
+  if (!session && error) return <main className="ds-v1 p-8"><p role="alert">{error}</p><Link href="/history">查看训练历史</Link></main>;
   if (!session) return <main className="ds-v1 grid min-h-screen place-items-center px-5 text-sm text-muted-foreground" aria-live="polite">正在载入结果…</main>;
 
-  return <main className="ds-v1 min-h-screen px-5 pb-12 pt-4 sm:px-8 sm:pb-16 sm:pt-6">
-    <div className="mx-auto max-w-4xl min-w-0">
+  return <main className="ds-v1 product-page">
+    <div className="product-container product-container--standard">
       <div className="border-b border-border pb-3"><Link href="/ielts/setup" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />返回设置</Link></div>
-      <header className="mt-6 sm:mt-8">
+      <header className="product-heading mt-6">
         <p className="text-xs font-medium text-muted-foreground">雅思口语</p>
-        <h1 className="mt-2 text-2xl font-semibold leading-snug tracking-tight text-foreground sm:text-3xl">本次口语练习结果</h1>
+        <h1>本次口语练习结果</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">已完成 {session.turns.length} 道题。</p>
       </header>
       {loading ? <section className="ds-card mt-6 px-5 py-10 text-center sm:mt-8 sm:py-12" role="status" aria-live="polite" aria-busy="true"><LoaderCircle className="mx-auto size-7 animate-spin text-primary" /><p className="mt-4 font-medium text-foreground">正在整理本次练习结果…</p><p className="mt-2 text-sm leading-6 text-muted-foreground">请保持页面打开。</p></section> : null}
-      {error ? <section className="ds-card mt-6 p-5 sm:mt-8 sm:p-7"><p role="alert" className="text-sm leading-6 text-[var(--ds-error)]">{error}</p><Button onClick={() => void requestScore(session)} size="lg" className="ds-primary-button mt-5 w-full sm:w-auto">重试评分</Button></section> : null}
+      {error ? <section className="ds-card mt-6 p-5 sm:mt-8 sm:p-7"><p role="alert" className="text-sm leading-6 text-[var(--ds-error)]">{error}</p><Button onClick={() => void requestScore(session, true)} size="lg" className="ds-primary-button mt-5 w-full sm:w-auto">重试评分</Button></section> : null}
       {score ? <>
         <section className="ds-card mt-6 overflow-hidden sm:mt-8" aria-label="综合分数">
           <div className="grid md:grid-cols-[180px_minmax(0,1fr)]">
