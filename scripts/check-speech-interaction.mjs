@@ -28,7 +28,7 @@ async function ask(turn, extraTurns = []) {
   return result;
 }
 
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true, hmr: false } });
 try {
   const { createSession, drawMainQuestion } = await server.ssrLoadModule("/lib/practice-session.ts");
   const originalRandom = Math.random;

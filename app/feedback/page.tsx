@@ -10,6 +10,13 @@ import { createRetrySession, createSession, loadSession, requestGeneratedQuestio
 import { validateEvaluationResult, type EvaluationResult } from "@/lib/scoring/schema";
 import { calculateDeliveryMetrics } from "@/lib/delivery/metrics";
 import { verifiedDeliveryFeedback } from "@/lib/delivery/feedback";
+import { paidOperationKey } from "@/lib/paid-operation";
+
+import { openTraining, savedTrainingScore, SavedScoreBlockedError, trainingOwner, trainingRequest, isAccountTrainingId, type TrainingDetail, type TrainingEvaluation } from "@/lib/training-client";
+
+import { archiveGuestSnapshot } from "@/lib/guest-history";
+import { canScoreCompletedInterview, interviewCompletionNotice, presentInterviewQuestion } from "@/lib/background-contract";
+import type { Turn } from "@/lib/practice-session";
 
 type ScoreState = "loading" | "ready" | "error";
 
@@ -35,12 +42,24 @@ function refreshCachedDelivery(result: EvaluationResult, session: PracticeSessio
   } };
 }
 
+function FeedbackQuestion({turn,personalized}:{turn:Turn;personalized:boolean}) {
+  if(!personalized)return <p className="mt-4 text-base font-medium leading-7 text-foreground">{turn.question}</p>;
+  const presented=presentInterviewQuestion(turn.question);
+  return <>
+    <p className="mt-4 text-base font-medium leading-7 text-foreground">{presented.question}</p>
+    {presented.context ? <details className="mt-2 text-sm leading-6 text-muted-foreground"><summary className="cursor-pointer">查看本题引用的已确认资料</summary><p className="mt-2 whitespace-pre-wrap">{presented.context}</p></details>:null}
+  </>;
+}
+
 export default function FeedbackPage() {
   const [session, setSession] = useState<PracticeSession | null>(null);
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [previousResult, setPreviousResult] = useState<EvaluationResult | null>(null);
+  const [currentEvaluation, setCurrentEvaluation] = useState<TrainingEvaluation | null>(null);
+  const [previousEvaluation, setPreviousEvaluation] = useState<TrainingEvaluation | null>(null);
   const [scoreState, setScoreState] = useState<ScoreState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
+  const [scoreRetryBlocked, setScoreRetryBlocked] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const requestInFlight = useRef(false);
@@ -53,19 +72,25 @@ export default function FeedbackPage() {
   const t = getUi("zh");
   const dimensionNames = session ? getScoringNames(session.mode, "zh") : [];
 
-  const generateScore = useCallback(async (current: PracticeSession) => {
+  const generateScore = useCallback(async (current: PracticeSession, newAssessment = false) => {
     if (requestInFlight.current) return;
     const operation = operations.begin(90_000);
     if (!operation) return;
     requestInFlight.current = true;
     setScoreState("loading");
     setErrorMessage("");
+    setScoreRetryBlocked(false);
 
     try {
+      const saved = await savedTrainingScore(current, newAssessment);
+      if (saved.stored) {
+        const parsed = validateEvaluationResult(saved.result, current.mode);
+        setCurrentEvaluation(saved.evaluation ?? null); setResult(parsed); setScoreState("ready"); return;
+      }
       const response = await fetch("/api/scoring", {
         signal: operation.signal,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": paidOperationKey(`scoring:${current.id}`) },
         body: JSON.stringify({
           mode: current.mode,
           difficulty: current.difficulty,
@@ -86,11 +111,13 @@ export default function FeedbackPage() {
       const parsed = validateEvaluationResult(payload.result, current.mode);
       try { window.sessionStorage.setItem(scoreStorageKey(current.id), JSON.stringify(parsed)); }
       catch (storageError) { console.warn("practice_score_cache_failed", storageError); }
+      archiveGuestSnapshot(current, parsed);
       setResult(parsed);
       setScoreState("ready");
     } catch (error) {
       if (!operation.isCurrent()) return;
       setResult(null);
+      setScoreRetryBlocked(error instanceof SavedScoreBlockedError);
       setErrorMessage(error instanceof Error ? error.message : t.feedback.errorTitle);
       setScoreState("error");
     } finally {
@@ -100,33 +127,42 @@ export default function FeedbackPage() {
   }, [t, operations]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-    const current = loadSession();
-    if (!current || current.turns.length < current.followUpCount + 1 || current.turns.some((turn) => !turn.answer?.trim())) {
+    const timer = window.setTimeout(() => { void (async () => {
+    const local = loadSession();
+    const current = local ? await openTraining(local) as PracticeSession : null;
+    if (current) saveSession(current);
+    if (!current || !canScoreCompletedInterview(current)) {
       window.location.href = "/";
       return;
     }
     setSession(current);
 
+    const owner = await trainingOwner();
+    setPreviousResult(null); setPreviousEvaluation(null); setCurrentEvaluation(null);
     if (current.retryOfSessionId) {
-      const previousKey = scoreStorageKey(current.retryOfSessionId);
-      const previousCached = readScoreCache(previousKey);
-      if (previousCached) {
+      if (owner) {
+        // Comparison uses the same authenticated owner boundary as this result.
+        // A local cache is never accepted as an account evaluation.
         try {
-          setPreviousResult(validateEvaluationResult(JSON.parse(previousCached), current.mode));
-        } catch {
-          setPreviousResult(null);
+          const previous = await trainingRequest<TrainingDetail>(`/${encodeURIComponent(current.retryOfSessionId)}`);
+          const evaluation = previous.evaluations.at(-1);
+          if (evaluation?.status === "succeeded" && previous.snapshot.mode === current.mode) {
+            setPreviousEvaluation(evaluation);
+            setPreviousResult(validateEvaluationResult(evaluation.result, current.mode));
+          }
+        } catch { setPreviousResult(null); }
+      } else if (!isAccountTrainingId(current.retryOfSessionId)) {
+        const previousCached = readScoreCache(scoreStorageKey(current.retryOfSessionId));
+        if (previousCached) {
+          try { setPreviousResult(validateEvaluationResult(JSON.parse(previousCached), current.mode)); }
+          catch { setPreviousResult(null); }
         }
-      } else {
-        setPreviousResult(null);
       }
-    } else {
-      setPreviousResult(null);
     }
 
     const key = scoreStorageKey(current.id);
     const cached = readScoreCache(key);
-    if (cached) {
+    if (cached && !owner && !isAccountTrainingId(current.id)) {
       try {
         // Repair delivery-only legacy cache data without rescoring the answer.
         const parsed = refreshCachedDelivery(validateEvaluationResult(JSON.parse(cached), current.mode), current);
@@ -138,11 +174,12 @@ export default function FeedbackPage() {
       }
     }
     void generateScore(current);
-    }, 0);
+    })().catch((error) => { setScoreState("error"); setErrorMessage(error instanceof Error ? error.message : "记录读取失败。"); }); }, 0);
     return () => window.clearTimeout(timer);
   }, [generateScore]);
 
   async function restart() {
+    if(session?.personalized){window.location.assign('/interview');return;}
     if (!session || restartPendingRef.current) return;
     const operation = operations.begin(45_000);
     if (!operation) return;
@@ -151,7 +188,9 @@ export default function FeedbackPage() {
     try {
       const generated = await requestGeneratedQuestion(session.mode, trainingLanguage, undefined, operation.signal).catch(() => undefined);
       if (!operation.isCurrent()) return;
-      saveSession(createSession(session.mode, generated, trainingLanguage));
+      const next=createSession(session.mode, generated, trainingLanguage);
+      if(session.mode==="defense"&&session.followUpCount===2)next.followUpCount=2;
+      saveSession(next);
       window.location.href = "/practice";
     } catch {
       if (operation.isCurrent()) setErrorMessage(t.feedback.retryError);
@@ -177,6 +216,7 @@ export default function FeedbackPage() {
     }
   }
 
+  if (!session && errorMessage) return <main className="ds-v1 p-8"><p role="alert">{errorMessage}</p><Link href="/history">查看训练历史</Link></main>;
   if (!session) return <main className="ds-v1 grid min-h-screen place-items-center px-5 text-sm text-muted-foreground" aria-live="polite">{t.feedback.loading}</main>;
   const modeName = getModeCopy(session.mode, "zh").name;
 
@@ -194,10 +234,20 @@ export default function FeedbackPage() {
     return <main className="ds-v1 grid min-h-screen place-items-center px-5">
       <div className="ds-card w-full max-w-lg p-6 text-center sm:p-8" role="alert">
         <div className="mx-auto grid size-12 place-items-center rounded-lg bg-[var(--ds-warning-subtle)]"><AlertCircle className="size-6 text-[var(--ds-warning)]" /></div>
-        <h1 className="mt-6 text-xl font-semibold text-foreground">{t.feedback.errorTitle}</h1>
+        <h1 className="mt-6 text-xl font-semibold text-foreground">{scoreRetryBlocked ? "暂时没有 AI 评分" : t.feedback.errorTitle}</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">{errorMessage || t.feedback.errorTitle}</p>
-        <Button onClick={() => void generateScore(session)} size="lg" className="ds-primary-button mt-6 w-full sm:w-auto"><RotateCcw />{t.feedback.regenerate}</Button>
-        <p className="mt-4 text-xs text-[var(--ds-text-muted)]">{t.feedback.keepAnswer}</p>
+        {!scoreRetryBlocked && <Button onClick={() => void generateScore(session, true)} size="lg" className="ds-primary-button mt-6 w-full sm:w-auto"><RotateCcw />{t.feedback.regenerate}</Button>}
+        <p className="mt-4 text-xs text-[var(--ds-text-muted)]">{t.feedback.keepAnswer}</p><Link href="/history" className="mt-4 block text-sm text-primary">查看训练历史与保存状态</Link>
+        {session.mode === "defense" && <details className="mt-6 border-t border-border pt-4 text-left">
+          <summary className="cursor-pointer font-semibold text-foreground">复盘本次面试</summary>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{interviewCompletionNotice(session, "zh") ?? "逐题查看已保存的回答。"}复盘时可以检查：是否先回答了问题、是否说清了自己的行动、是否给出了可以核对的结果或依据。</p>
+          {session.turns.filter(turn => turn.answer?.trim()).map((turn, index) => <section key={index} className="mt-4 rounded-lg bg-muted/50 p-4">
+            <h2 className="text-sm font-semibold">第 {index + 1} 轮</h2>
+            <FeedbackQuestion turn={turn} personalized={Boolean(session.personalized)} />
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{turn.answer}</p>
+          </section>)}
+        </details>}
+        {session.mode === "defense" && <Link href={`/interview?language=${trainingLanguage}`} className="mt-4 block text-sm text-primary">开始新一场面试</Link>}
       </div>
     </main>;
   }
@@ -210,22 +260,20 @@ export default function FeedbackPage() {
   const isBasicMode = session.mode === "impromptu" || session.mode === "concept";
   const previousDimensionByKey = new Map(previousContent?.dimensions.map((item) => [item.key, item]) ?? []);
   const comparisonDelta = previousContent ? content.totalScore - previousContent.totalScore : 0;
+  const comparisonCompatible = Boolean(previousResult && currentEvaluation?.rubric_version && previousEvaluation?.rubric_version && currentEvaluation.rubric_version === previousEvaluation.rubric_version);
   const comparisonImprovedCount = previousResult
     ? content.dimensions.filter((item) => item.score > (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
     : 0;
   const comparisonDeclinedCount = previousResult
     ? content.dimensions.filter((item) => item.score < (previousDimensionByKey.get(item.key)?.score ?? item.score)).length
     : 0;
+  const completionNotice = interviewCompletionNotice(session, "zh");
 
   return (
-    <main className="ds-v1 min-h-screen px-5 pb-16 pt-5 sm:px-8 sm:pb-20 sm:pt-6">
-      <div className="mx-auto max-w-4xl min-w-0">
-        <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
-          <Link href="/" className="inline-flex items-center gap-3" aria-label="EclipSay">
-            <span className="brand-mark">E</span>
-            <span className="text-lg font-semibold tracking-[-0.03em] text-foreground">{brandTitle}</span>
-          </Link>
-        </header>
+    <main className="ds-v1 product-page">
+      <div className="product-container product-container--standard">
+
+        {completionNotice ? <p role="status" className="ds-card mt-5 border-primary/20 bg-[var(--ds-primary-subtle)] p-4 text-sm leading-7 text-foreground">{completionNotice}</p> : null}
 
         <div className="mt-5 flex flex-col gap-5 sm:mt-6 sm:gap-6">
           <section className="ds-card order-1 overflow-hidden">
@@ -280,7 +328,7 @@ export default function FeedbackPage() {
                 {delivery.fluency.fillerWords.length ? <p className="mt-3 text-xs text-muted-foreground">高频填充词：{delivery.fluency.fillerWords.map((item) => `“${item.word}” ×${item.count}`).join("、")}</p> : null}
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">{delivery.fluency.feedback}</p>
               </>
-            ) : <p className="mt-4 text-sm leading-6 text-muted-foreground">这份旧评分没有保存录音时长或原始转写，因此表达表现暂不可分析。</p>}
+            ) : <p className="mt-4 text-sm leading-6 text-muted-foreground">本次记录没有可用的录音时长或原始语音转写，只评价回答内容，不推断语速、停顿或发音。</p>}
             </div>
           </section>
 
@@ -293,7 +341,7 @@ export default function FeedbackPage() {
             <div className="mt-5 rounded-lg bg-primary/5 p-5"><p className="text-xs font-semibold text-primary">下一轮怎么做</p><p className="mt-2 text-base leading-7 text-foreground">{content.nextStep}</p></div>
           </section>
 
-          {previousResult ? (
+          {comparisonCompatible ? (
             <section className="ds-card order-4 p-5 sm:p-7">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -363,8 +411,14 @@ export default function FeedbackPage() {
                 </div>
               ) : null}
             </section>
+          ) : previousResult ? (
+            <section className="ds-card order-4 p-5 sm:p-7">
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">本次未做分数前后对比</h2>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">两次评分无法确认使用同一评分规则版本，因此不展示总分或维度差值，避免把不同尺度误读为进步。</p>
+            </section>
           ) : null}
 
+          {result.backgroundConsistency?.ruleVersion===2?<details className="ds-card order-4 p-5" open={result.backgroundConsistency.observations.some(item=>item.status==='needs_clarification')}><summary className="cursor-pointer text-lg font-semibold">回答与确认背景的对照观察 · {result.backgroundConsistency.observations.filter(item=>item.status==='needs_clarification').length ? '有待澄清内容' : '展开查看依据'}</summary><p className="mt-2 text-xs leading-6 text-muted-foreground">{result.backgroundConsistency.boundary}</p><Link href={`/history?id=${session.id}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm underline">打开完整来源与回答</Link><ol className="mt-4 space-y-4">{result.backgroundConsistency.observations.map(item=><li key={item.turnIndex} className="border-t pt-3"><h3 className="text-sm font-medium">第 {item.turnIndex+1} 轮 · {item.status==='needs_clarification'?'待澄清':'证据有限'}</h3><p className="mt-2 text-sm leading-7">{item.observation}</p><details className="mt-2 text-xs leading-6"><summary>来源与回答片段</summary><p className="mt-2 whitespace-pre-wrap">来源 {item.sourceRefs.map(ref=>ref.startsWith('answer:')?`已确认回答${Number(ref.slice(7))+1}`:'已确认背景').join('、')}：{item.backgroundQuote||'无可对照片段'}</p><p className="mt-2 whitespace-pre-wrap">回答：{item.answerQuote}</p></details></li>)}</ol></details>:result.backgroundConsistency?<section className="ds-card order-1 p-5"><h2 className="text-lg font-semibold">历史背景观察</h2><p className="mt-2 text-sm leading-7">这份反馈使用旧版文本观察规则，可能无法正确识别否定、引用或后置更正，因此不再展示旧的冲突提示。原有四维评分保持不变，请结合完整来源与回答理解。</p><Link href={`/history?id=${session.id}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm underline">打开完整来源与回答</Link></section>:null}
           <section className="ds-card order-5">
             <details className="group">
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-xl p-5 outline-offset-4 focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden sm:p-7">
@@ -389,7 +443,7 @@ export default function FeedbackPage() {
                     {session.turns.map((turn, index) => (
                       <div key={`${index}-${turn.question}`} className="py-7 first:pt-6 last:pb-0">
                         <span className="inline-flex rounded-full bg-primary/8 px-3 py-1 text-xs font-semibold text-primary">{index === 0 ? t.feedback.mainQuestion : t.feedback.followUp(index)}</span>
-                        <p className="mt-4 text-base font-medium leading-7 text-foreground">{turn.question}</p>
+                        <FeedbackQuestion turn={turn} personalized={Boolean(session.personalized)} />
                         <div className="mt-5 rounded-lg bg-[var(--ds-surface-subtle)] p-4 sm:p-5">
                           <p className="text-xs font-semibold text-[var(--ds-text-muted)]">{t.feedback.yourAnswer}</p>
                           <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{turn.answer?.trim() || t.feedback.emptyAnswer}</p>
@@ -404,10 +458,13 @@ export default function FeedbackPage() {
 
           <div className="order-6 flex flex-col gap-3 pt-2 sm:items-end">
             {errorMessage ? <p className="text-xs leading-5 text-amber-700">{errorMessage}</p> : null}
+            {session.mode === "defense" && session.followUpCount === 2 && !isAccountTrainingId(session.id) ? <p className="mb-3 text-sm text-muted-foreground">游客体验已完成，回答和反馈已保存在本机。每日体验额度有限，登录后可继续完整练习。</p> : null}
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <Button onClick={() => window.location.href = "/"} variant="ghost" size="lg" className="w-full px-6 text-muted-foreground hover:text-foreground sm:w-auto">{t.feedback.endPractice}</Button>
+              {session.mode === "defense" && session.followUpCount === 2 && !isAccountTrainingId(session.id) ? <Button asChild size="lg" className="ds-primary-button w-full sm:w-auto"><Link href="/account?next=%2Finterview%3Fpath%3Dgeneral">登录，继续完整面试</Link></Button> : <>
               <Button onClick={() => void restart()} disabled={isRestarting || isRetrying} variant="outline" size="lg" className="ds-secondary-button w-full px-6 sm:w-auto">{t.feedback.tryAgain}</Button>
               <Button onClick={retry} disabled={isRetrying || isRestarting} size="lg" className="ds-primary-button w-full px-6 sm:w-auto"><RotateCcw />{t.feedback.retryWithAdvice}</Button>
+              </>}
             </div>
           </div>
         </div>

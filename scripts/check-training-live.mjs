@@ -4,7 +4,7 @@ import { createServer } from "vite";
 
 const baseUrl = process.env.ENGLISH_FLOW_TEST_URL || "http://localhost:5173";
 const report = { startedAt: new Date().toISOString(), kind: "Live APIs with synthetic text, NOT microphone/ASR tests", cases: [] };
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true, hmr: false } });
 async function post(path, body) {
   const response = await fetch(`${baseUrl}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
   const payload = await response.json();

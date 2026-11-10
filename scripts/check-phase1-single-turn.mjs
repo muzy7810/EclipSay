@@ -1,5 +1,5 @@
 import { createServer } from "vite";
-const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true } });
+const server = await createServer({ configFile: false, root: process.cwd(), resolve: { alias: { "@": process.cwd() } }, server: { middlewareMode: true } });
 try {
   const { MODE_CATALOG, chooseRandomDifficulty, createFollowUp, createSession, loadSession } = await server.ssrLoadModule("/lib/practice-session.ts");
   const impromptu = createSession("impromptu", undefined, "zh");

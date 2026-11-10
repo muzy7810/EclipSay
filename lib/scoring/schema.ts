@@ -75,7 +75,9 @@ export const deliveryAnalysisSchema = z.object({
   }).strict()).max(20),
   repetitionCount: z.number().int().min(0).max(200),
   selfCorrectionCount: z.number().int().min(0).max(200),
-  feedback: z.string().trim().min(8).max(360),
+  // The model may have no delivery evidence (e.g. typed answers). The displayed
+  // wording is generated locally from verified delivery metrics.
+  feedback: z.string().trim().max(360),
 }).strict();
 
 const speakingRateSchema = z.object({
@@ -117,6 +119,7 @@ export const evaluationResultSchema = z.object({
   schemaVersion: z.literal(2),
   contentPerformance: scoringResultSchema,
   deliveryPerformance: deliveryPerformanceSchema,
+  backgroundConsistency:z.object({version:z.literal(1),ruleVersion:z.literal(2).optional(),boundary:z.string().max(500),observations:z.array(z.object({turnIndex:z.number().int().min(0).max(5),sourceRefs:z.array(z.string().max(100)).max(20),backgroundQuote:z.string().max(600),answerQuote:z.string().max(600),status:z.enum(['needs_clarification','insufficient_evidence']),observation:z.string().max(600)}).strict()).max(6)}).strict().optional(),
 }).strict();
 
 export type DeliveryAnalysis = z.infer<typeof deliveryAnalysisSchema>;

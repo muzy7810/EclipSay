@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { LanguageProvider } from "@/components/language-provider";
+import { SiteShell } from "@/components/site-shell";
+
+import { AccessGate } from "@/components/access-gate";
+import { AuthStateProvider } from "@/components/auth-state-provider";
 
 export const metadata: Metadata = {
   title: "EclipSay",
@@ -10,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="zh-CN"><body className="antialiased"><LanguageProvider>{children}</LanguageProvider></body></html>;
+  return <html lang="zh-CN"><body className="antialiased"><LanguageProvider><AuthStateProvider><SiteShell><AccessGate>{children}</AccessGate></SiteShell></AuthStateProvider></LanguageProvider></body></html>;
 }

@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Globe2 } from "lucide-react";
+import { ArrowRight, Check, Globe2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrainingPromptTitle } from "@/components/training/presentation";
 import {
@@ -56,19 +55,11 @@ export default function IeltsSetupPage() {
   const setupSaved = session?.scope === selectedScope && session.turns.length > 0;
 
   return (
-    <main className="ds-v1 training-page min-h-screen px-4 pb-12 pt-4 sm:px-8 sm:pt-6">
-      <div className="mx-auto max-w-[860px]">
-        <header className="flex items-center justify-between gap-4 border-b border-border pb-4">
-          <Link href="/" className="inline-flex items-center gap-3" aria-label="返回 EclipSay 首页">
-            <span className="brand-mark">E</span>
-            <span className="text-lg font-semibold tracking-[-0.035em] text-foreground">EclipSay</span>
-          </Link>
-          <Link href="/" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" />返回首页
-          </Link>
-        </header>
+    <main className="ds-v1 product-page training-page">
+      <div className="product-container product-container--standard">
 
-        <section className="mt-8 sm:mt-12">
+
+        <section className="product-heading">
           <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
             <Globe2 className="size-3.5" />训练语言：英语
           </div>

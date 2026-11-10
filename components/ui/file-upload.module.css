@@ -1,0 +1,19 @@
+.field { margin-top: var(--ds-space-4); min-width: 0; }
+.target { position: relative; display: flex; align-items: center; gap: var(--ds-space-4); min-height: 112px; padding: var(--ds-space-6); border: 1px dashed var(--ds-border-strong); border-radius: var(--ds-radius-card); background: var(--ds-surface-tinted); transition: border-color var(--ds-duration), background-color var(--ds-duration); }
+.input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.target:has(.input:focus-visible) { outline: 2px solid var(--ds-primary); outline-offset: 3px; }
+.target[data-state="selected"] { border-style: solid; border-color: var(--ds-border-brand); background: var(--ds-primary-subtle); }
+.target[data-state="success"] { border-style: solid; border-color: var(--ds-success); background: var(--ds-success-subtle); }
+.target[data-state="error"] { border-color: var(--ds-error); background: var(--ds-error-subtle); }
+.target[data-disabled="true"] { opacity: .65; }
+.target[data-disabled="true"] .input { cursor: not-allowed; }
+.icon { display: grid; flex-shrink: 0; place-items: center; width: 40px; height: 40px; border-radius: var(--ds-radius-control); background: var(--ds-surface); color: var(--ds-primary); }
+.copy { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.title { font-size: .9375rem; font-weight: 600; color: var(--ds-text-primary); }
+.name { font-size: .875rem; line-height: 1.6; color: var(--ds-text-primary); overflow-wrap: anywhere; }
+.status { font-size: .8125rem; line-height: 1.6; color: var(--ds-text-secondary); }
+.action { flex-shrink: 0; font-size: .8125rem; font-weight: 600; color: var(--ds-primary); }
+.hint { margin-top: var(--ds-space-2); font-size: .8125rem; line-height: 1.65; color: var(--ds-text-secondary); }
+@media (hover: hover) { .target:not([data-disabled="true"]):hover { outline: 1px solid var(--ds-primary); outline-offset: 2px; } .target:not([data-disabled="true"]):not([data-state="error"]):not([data-state="success"]):hover { border-color: var(--ds-primary); background: var(--ds-primary-subtle); } }
+@media (max-width: 639px) { .target { padding: var(--ds-space-4); gap: var(--ds-space-3); } .action { display: none; } }
+@media (prefers-reduced-motion: reduce) { .target { transition: none; } }

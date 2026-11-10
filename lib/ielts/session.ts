@@ -1,6 +1,8 @@
+import { archiveGuestSnapshot } from "@/lib/guest-history";
 import { z } from "zod";
 import { createQuestionSelection } from "./questions";
 
+export const IELTS_SCORING_ANSWER_LIMIT = 5000;
 export const IELTS_SESSION_STORAGE_KEY = "speakup-session";
 
 const partSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
@@ -93,6 +95,7 @@ export function createIeltsSession(scope: IeltsTrainingScope): IeltsPracticeSess
 export function saveIeltsSession(session: IeltsPracticeSession): void {
   const validated = ieltsSessionSchema.parse(session);
   window.sessionStorage.setItem(IELTS_SESSION_STORAGE_KEY, JSON.stringify(validated));
+  archiveGuestSnapshot(validated);
 }
 
 export function loadIeltsSession(): IeltsPracticeSession | null {
