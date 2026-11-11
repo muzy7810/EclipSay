@@ -6,7 +6,7 @@ import { isProductPath } from '@/lib/entry-flow';
 import { useAuthState } from '@/components/auth-state-provider';
 
 // This gate controls entry and guest consent. API authorization remains server-side.
-const publicPaths = new Set(['/', '/account', '/account/data', '/help', '/privacy', '/terms']);
+const publicPaths = new Set(['/account', '/account/data', '/help', '/privacy', '/terms']);
 const authenticatedOnlyPaths = new Set(['/leaderboard']);
 
 export function AccessGate({ children }: { children: React.ReactNode }) {
@@ -18,9 +18,9 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   const allowed = status === "authenticated" || (status === "guest" && !requiresAccount);
 
   useEffect(() => {
-    if (isPublic || status === "checking" || status === "unavailable" || allowed) return;
+    if (isPublic || status === "checking" || (status === "unavailable" && pathname !== "/") || allowed) return;
     const target = pathname + location.search;
-    router.replace(`/account?next=${encodeURIComponent(target)}`);
+    router.replace(target === "/" ? "/account" : `/account?next=${encodeURIComponent(target)}`);
   }, [allowed, isPublic, pathname, status, router]);
 
   if (isPublic || allowed) return children;
