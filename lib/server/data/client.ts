@@ -1,3 +1,4 @@
+import { cloudbasePublishableKey } from "@/lib/server/cloudbase-publishable-key";
 import { DEFAULT_PROFILE_NAME } from "@/lib/public-nickname";
 import { AuthError, type CurrentUser } from "@/lib/server/auth/cloudbase";
 
@@ -42,7 +43,7 @@ function assertIdentity(identity: DataIdentity) {
   if (process.env.CLOUDBASE_ENV_ID !== ENV_ID || !identity || !identity.user || typeof identity.user.id !== "string"
     || !identity.user.id || identity.user.id.length > 128 || typeof identity.accessToken !== "string"
     || identity.accessToken.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(identity.accessToken)
-    || identity.accessToken === process.env.CLOUDBASE_PUBLISHABLE_KEY) throw unavailable();
+    || identity.accessToken === cloudbasePublishableKey()) throw unavailable();
   // A decoded claim is never accepted as proof of identity. Reject obvious
   // configuration mistakes, while the gateway validates the actual user JWT.
   if (identity.accessToken.split(".").length === 3) {

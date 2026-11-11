@@ -1,8 +1,18 @@
+import { cloudbasePublishableKey } from "@/lib/server/cloudbase-publishable-key";
+import { authSettings } from "@/lib/server/auth/http";
+
+function authConfigured(): boolean {
+  try {
+    authSettings();
+    return Boolean(cloudbasePublishableKey());
+  } catch { return false; }
+}
+
 export const dynamic = "force-dynamic";
 
 export function GET() {
   const configured = {
-    auth: Boolean(process.env.CLOUDBASE_ENV_ID && process.env.CLOUDBASE_PUBLISHABLE_KEY && process.env.ECLIPSAY_AUTH_COOKIE_SECRET),
+    auth: authConfigured(),
     model: Boolean(process.env.DEEPSEEK_API_KEY && process.env.DEEPSEEK_BASE_URL),
     asr: Boolean(process.env.TENCENT_ASR_APP_ID && process.env.TENCENT_ASR_SECRET_ID && process.env.TENCENT_ASR_SECRET_KEY),
   };

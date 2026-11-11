@@ -13,13 +13,14 @@ const server = await createServer({ configFile: false, root, resolve: { alias: {
 let step = "setup";
 const pass = name => report.checks.push({ name, passed: true });
 try {
+  const publishable = `offline.${Buffer.from(JSON.stringify({ role: "anon" })).toString("base64url")}.${"x".repeat(1100)}`;
   Object.assign(process.env, { CLOUDBASE_ENV_ID: "fresh-bird-d9gul4kvh7a8b733f", ECLIPSAY_APP_ORIGIN: "http://localhost:3210", ECLIPSAY_AUTH_COOKIE_SECRET: randomBytes(32).toString("hex"),
-    CLOUDBASE_PUBLISHABLE_KEY: `offline.${Buffer.from(JSON.stringify({ role: "anon" })).toString("base64url")}.signature` });
+    CLOUDBASE_PUBLISHABLE_KEY: publishable.slice(0, 587), CLOUDBASE_PUBLISHABLE_KEY_SUFFIX: publishable.slice(587) });
   const core = await server.ssrLoadModule("/lib/server/quota/client.ts"), access = await server.ssrLoadModule("/lib/server/quota/request.ts");
   const id = randomUUID(), trace = [];let mode = "normal", sealed, reserve, calls = 0;
   globalThis.fetch = async (url, options) => {
     assert.equal(new URL(url).origin, "https://fresh-bird-d9gul4kvh7a8b733f.api.tcloudbasegateway.com");
-    assert.equal(options.redirect, "error");assert.equal(options.cache, "no-store");assert.ok(options.signal);
+    assert.equal(options.headers.Authorization, `Bearer ${publishable}`);assert.equal(options.redirect, "error");assert.equal(options.cache, "no-store");assert.ok(options.signal);
     const op = new URL(url).pathname.split("eclipsay_quota_")[1], body = JSON.parse(options.body);trace.push(op);
     assert.match(body.p_proof, /^[a-f0-9]{64}$/);assert.ok(!JSON.stringify(body).includes("synthetic-private-material"));
     if (mode === "network") throw new Error("PRIVATE_PROVIDER_SQL_TOKEN");
@@ -118,7 +119,7 @@ try {
   process.exitCode = 1;
 } finally {
   globalThis.fetch = originalFetch;
-  for (const key of ["CLOUDBASE_ENV_ID", "CLOUDBASE_PUBLISHABLE_KEY", "ECLIPSAY_APP_ORIGIN", "ECLIPSAY_AUTH_COOKIE_SECRET"]) { if (saved[key] === undefined) delete process.env[key];else process.env[key] = saved[key]; }
+  for (const key of ["CLOUDBASE_ENV_ID", "CLOUDBASE_PUBLISHABLE_KEY", "CLOUDBASE_PUBLISHABLE_KEY_SUFFIX", "ECLIPSAY_APP_ORIGIN", "ECLIPSAY_AUTH_COOKIE_SECRET"]) { if (saved[key] === undefined) delete process.env[key];else process.env[key] = saved[key]; }
   try { await server.close(); } catch { report.cleanupFailure = true;report.passed = false;process.exitCode = 1; }
   saveReport("offline", report);
 }

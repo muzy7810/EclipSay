@@ -1,3 +1,4 @@
+import { cloudbasePublishableKey } from "@/lib/server/cloudbase-publishable-key";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { AuthError } from "@/lib/server/auth/cloudbase";
 import { authSettings } from "@/lib/server/auth/http";
@@ -98,7 +99,7 @@ function openResult(value: unknown, id: string, actorHash: string, digest: strin
 // Low-level server/testing interface. A caller can never override p_proof.
 export async function quotaRpc(operation: QuotaOperation, parameters: ObjectValue = {}): Promise<ObjectValue> {
   const capability = proof();
-  const token = process.env.CLOUDBASE_PUBLISHABLE_KEY;
+  const token = cloudbasePublishableKey();
   if (!token || token.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(token)
     || !["reserve", "start", "finish", "unknown", "release", "recover"].includes(operation)) throw unavailable();
   try {
