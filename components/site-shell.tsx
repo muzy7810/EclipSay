@@ -11,7 +11,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
   const training = path === "/" || /^\/(practice|interview|feedback|ielts)(\/|$)/.test(path);
   const focused = path === "/practice" || path === "/ielts/practice";
   const account = path === "/account" || path === "/account/data";
-  const signingIn = path === "/account" && status !== "authenticated";
+  const signingIn = (path === "/account" && status !== "authenticated") || (path === "/" && status !== "authenticated" && status !== "guest");
   const items = [
     ...(!signingIn ? [{ href: "/", label: "训练首页", active: training }] : []),
     ...(status === "authenticated" || status === "guest" ? [{ href: "/history", label: "训练历史", active: path === "/history" }] : []),
