@@ -1,3 +1,4 @@
+import { cloudbasePublishableKey } from "@/lib/server/cloudbase-publishable-key";
 import { hasAnswer } from "@/lib/training-state";
 import { cleanJobDescription } from '@/lib/server/background-extraction';
 import { createHmac } from "node:crypto";
@@ -36,7 +37,7 @@ export function validateTrainingSnapshot(value:unknown) {
 }
 function parse<T>(schema:z.ZodType<T>,value:unknown):T {const r=schema.safeParse(value);if(!r.success)failure(400,'TRAINING_INVALID','训练数据无效，请检查后重试。');return r.data;}
 export async function trainingRpc<T>(identity:DataIdentity,action:string,input:Record<string,unknown>,domain:'training'|'background'='training'):Promise<T> {
- if(process.env.CLOUDBASE_ENV_ID!=='fresh-bird-d9gul4kvh7a8b733f'||!identity?.user?.id||!identity.accessToken||identity.accessToken===process.env.CLOUDBASE_PUBLISHABLE_KEY) failure(503,'TRAINING_UNAVAILABLE','训练保存服务暂时不可用。',true);
+ if(process.env.CLOUDBASE_ENV_ID!=='fresh-bird-d9gul4kvh7a8b733f'||!identity?.user?.id||!identity.accessToken||identity.accessToken===cloudbasePublishableKey()) failure(503,'TRAINING_UNAVAILABLE','训练保存服务暂时不可用。',true);
  const proof=createHmac('sha256',authSettings().key).update('eclipsay-quota-capability-v1').digest('hex');
  try {
   const response=await fetch(`https://fresh-bird-d9gul4kvh7a8b733f.api.tcloudbasegateway.com/v1/rdb/rest/rpc/eclipsay_${domain}_action`,{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json',Authorization:`Bearer ${identity.accessToken}`},body:JSON.stringify({p_proof:proof,p_action:action,p_input:input})});

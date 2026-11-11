@@ -29,7 +29,8 @@ const server = await createServer({ configFile: false, root, resolve: { alias: {
 try {
   Object.assign(process.env, {
     CLOUDBASE_ENV_ID: "fresh-bird-d9gul4kvh7a8b733f",
-    CLOUDBASE_PUBLISHABLE_KEY: "offline-publishable-key",
+    CLOUDBASE_PUBLISHABLE_KEY: "offline.eyJyb2xlIjoiYW5vbiJ9.signature",
+    ECLIPSAY_APP_ORIGIN: "http://localhost:3210",
     ECLIPSAY_AUTH_COOKIE_SECRET: "a".repeat(64),
   });
   const data = await server.ssrLoadModule("/lib/server/data/client.ts");
@@ -114,7 +115,9 @@ try {
   assert.equal(health.status, "ok");
   assert.deepEqual(health.configured, { auth: true, model: true, asr: true });
   assert.ok(!JSON.stringify(health).includes("offline-secret"));
-  pass("health reports readiness from configuration presence without returning secrets");
+  process.env.ECLIPSAY_AUTH_COOKIE_SECRET = "<redacted>";
+  assert.equal(healthRoute.GET().status, 503);
+  pass("health validates account configuration without returning secrets");
 
   const migration = readFileSync(new URL("../infra/migrations/012_account_controls.sql", import.meta.url), "utf8");
   assert.match(migration, /eclipsay_data_account_export/);
@@ -131,7 +134,7 @@ try {
   process.exitCode = 1;
 } finally {
   globalThis.fetch = originalFetch;
-  for (const key of ["CLOUDBASE_ENV_ID", "CLOUDBASE_PUBLISHABLE_KEY", "ECLIPSAY_AUTH_COOKIE_SECRET",
+  for (const key of ["CLOUDBASE_ENV_ID", "CLOUDBASE_PUBLISHABLE_KEY", "ECLIPSAY_APP_ORIGIN", "ECLIPSAY_AUTH_COOKIE_SECRET",
     "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "TENCENT_ASR_APP_ID", "TENCENT_ASR_SECRET_ID", "TENCENT_ASR_SECRET_KEY"]) {
     if (savedEnv[key] === undefined) delete process.env[key]; else process.env[key] = savedEnv[key];
   }

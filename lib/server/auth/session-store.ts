@@ -1,3 +1,4 @@
+import { cloudbasePublishableKey } from "@/lib/server/cloudbase-publishable-key";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { AuthError, getCurrentUser, refreshSession, signOut, type SignInResult } from "./cloudbase";
 import { authCookie, authSettings, openAuthValue, readAuthCookie, sealAuthValue } from "./http";
@@ -18,7 +19,7 @@ export function sessionCapability(request: Request): Capability | null {
 
 export async function authRpc(name: string, parameters: Record<string, unknown>, accessToken?: string): Promise<Record<string, unknown>> {
   authSettings();
-  const token = accessToken ?? process.env.CLOUDBASE_PUBLISHABLE_KEY;
+  const token = accessToken ?? cloudbasePublishableKey();
   if (!token || token.length > 4096 || !/^[A-Za-z0-9._~-]+$/.test(token)) throw new AuthError(503, "AUTH_STORE_NOT_CONFIGURED", "账号服务尚未配置，请稍后再试。", false);
   if (!accessToken) {
     let role: unknown;
